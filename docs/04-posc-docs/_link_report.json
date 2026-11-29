@@ -1,0 +1,519 @@
+{
+  "total": 51,
+  "ok": 40,
+  "bad": 11,
+  "results": [
+    {
+      "url": "http://cubic-bezier.com/",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "app/css/common/transition.md"
+      ]
+    },
+    {
+      "url": "http://lesscss.org/",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "app/css/less.md"
+      ]
+    },
+    {
+      "url": "http://nodejs.cn/download/",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html",
+      "source": "curl",
+      "used_in": [
+        "quick/vscode.md"
+      ]
+    },
+    {
+      "url": "https://cdn.nlark.com/yuque/0/2022/png/22926258/1655276378821-1aac2f60-6b57-4b07-aa1d-510ae45196af.png?x-oss-process=image%2Fresize%2Cw_1500%2Climit_0%2Fresize%2Cw_675%2Climit_0",
+      "ok": true,
+      "code": "200",
+      "note": "ct=image/png",
+      "source": "curl",
+      "used_in": [
+        "show.md"
+      ]
+    },
+    {
+      "url": "https://cn.vuejs.org/v2/guide/components-custom-events.html",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "app/event/common.md"
+      ]
+    },
+    {
+      "url": "https://cn.vuejs.org/v2/guide/events.html",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "app/event/common.md"
+      ]
+    },
+    {
+      "url": "https://code.visualstudio.com/",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "quick/env.md"
+      ]
+    },
+    {
+      "url": "https://detail.tmall.com/item.htm?abbucket=1&id=666601380809&rn=3a5a2befecae663e6c7425f5974f0263&scene=taobao_shop&spm=a1z10.1-b-s.w5003-24933023705.3.679e58fdti8rfv",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html;charset=UTF-8",
+      "source": "curl",
+      "used_in": [
+        "show.md"
+      ]
+    },
+    {
+      "url": "https://detail.tmall.com/item.htm?id=649656608352&rn=9f9ed71ade0aadb9f0df71102ff1c83f&abbucket=4",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html;charset=UTF-8",
+      "source": "curl",
+      "used_in": [
+        "show.md"
+      ]
+    },
+    {
+      "url": "https://detail.tmall.com/item.htm?id=680368334196&skuId=4878596525113&user_id=3643428960&cat_id=2&is_b=1&rn=68b03b24e8a33674c65f5e2e8ad0b861",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html;charset=UTF-8",
+      "source": "curl",
+      "used_in": [
+        "show.md"
+      ]
+    },
+    {
+      "url": "https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Box_Model/Introduction_to_the_CSS_box_model?spm=a2c7j.-zh-docs-styles-common-styles.0.0.3f9560fdvh2hYM",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html",
+      "source": "curl",
+      "used_in": [
+        "app/css/common/box.md"
+      ]
+    },
+    {
+      "url": "https://developer.mozilla.org/zh-CN/docs/Web/Guide/CSS/Using_CSS_gradients",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html",
+      "source": "curl",
+      "used_in": [
+        "app/css/common/line_grad.md"
+      ]
+    },
+    {
+      "url": "https://en.wikipedia.org/wiki/Bézier_curve",
+      "ok": false,
+      "code": "TIMEOUT",
+      "note": "下载测试: 60s 超时, 0 字节 (维基百科在此环境不可达)",
+      "source": "download-test",
+      "used_in": [
+        "app/css/common/transition.md"
+      ]
+    },
+    {
+      "url": "https://g.alicdn.com/iot_miniapp/falcon-ui-demo/0.0.13/images/gif.gif",
+      "ok": true,
+      "code": "200",
+      "note": "ct=image/gif",
+      "source": "curl",
+      "used_in": [
+        "app/ui/richtext.md"
+      ]
+    },
+    {
+      "url": "https://gh.llkk.cc/https://github.com/penosext/bs_haasui/releases/download/class/studio_video_1754557085517.mp4",
+      "ok": false,
+      "code": "522",
+      "note": "GitHub代理镜像源不可用; 直链亦为404 — 视频资源不存在",
+      "source": "download-test",
+      "used_in": [
+        "aboutfile.md"
+      ]
+    },
+    {
+      "url": "https://gitee.com/WalOS/haasui-package",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/plain; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "jsapi/bashi/bashi.md"
+      ]
+    },
+    {
+      "url": "https://gitee.com/mzrui/bs_haasui/blob/master/libjsapi_wos.so",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "jsapi/bashi/bashi.md"
+      ]
+    },
+    {
+      "url": "https://gitee.com/mzrui/bs_haasui/tree/master/haas_ac_demo",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "jsapi/bashi/bashi.md"
+      ]
+    },
+    {
+      "url": "https://gitee.com/walosx/haasui-test-example",
+      "ok": false,
+      "code": "403",
+      "note": "ct=application/json; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "jsapi/bashi/bashi.md"
+      ]
+    },
+    {
+      "url": "https://github.com/NixOS/patchelf/releases/tag/0.12",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "jsapi/jsapi_use_mode.md"
+      ]
+    },
+    {
+      "url": "https://github.com/TryGhost/node-sqlite3/wiki/API",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "jsapi/system/file_crypto/sqlite.md"
+      ]
+    },
+    {
+      "url": "https://github.com/ratboy666/qjs-sqlite3",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "jsapi/system/file_crypto/sqlite.md"
+      ]
+    },
+    {
+      "url": "https://haas.iot.aliyun.com/haasui",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "app/ui/qrcode.md"
+      ]
+    },
+    {
+      "url": "https://hli.aliyuncs.com/o/config/haasui/simulator/windows_x64/haasui-simulator-windows-64_v1.4.zip",
+      "ok": false,
+      "code": "SSL_ERROR",
+      "note": "TLS 握手失败(unexpected eof), 0 字节 — 模拟器无法下载",
+      "source": "download-test",
+      "used_in": [
+        "quick/env.md"
+      ]
+    },
+    {
+      "url": "https://hli.aliyuncs.com/o/config/miniapp/haas-ui-simulator-ubuntu.zip",
+      "ok": false,
+      "code": "SSL_ERROR",
+      "note": "TLS 握手失败(unexpected eof), 0 字节 — 模拟器无法下载",
+      "source": "download-test",
+      "used_in": [
+        "quick/env.md"
+      ]
+    },
+    {
+      "url": "https://hli.aliyuncs.com/o/config/simulator/haas-ui-simulator-mac-v2.zip",
+      "ok": false,
+      "code": "SSL_ERROR",
+      "note": "TLS 握手失败(unexpected eof), 0 字节 — 模拟器无法下载",
+      "source": "download-test",
+      "used_in": [
+        "quick/env.md"
+      ]
+    },
+    {
+      "url": "https://hli.aliyuncs.com/xyfolder/miniapp-wasm/index.html",
+      "ok": false,
+      "code": "SSL_ERROR",
+      "note": "TLS 握手失败(unexpected eof), 0 字节 — Chrome浏览器体验demo不可访问",
+      "source": "download-test",
+      "used_in": [
+        "index.md",
+        "show.md",
+        "opensource/case1.md"
+      ]
+    },
+    {
+      "url": "https://img.alicdn.com/tps/i2/TB1hRb1IXXXXXX3XVXXXQaP.pXX-87-87.jpeg",
+      "ok": true,
+      "code": "200",
+      "note": "ct=image/jpeg",
+      "source": "curl",
+      "used_in": [
+        "app/ui/richtext.md"
+      ]
+    },
+    {
+      "url": "https://iotx-haas-linkin.oss-cn-shanghai.aliyuncs.com/o/config/haasui/mov/HaaS%20UI%20%E6%BC%94%E7%A4%BA%E6%95%88%E6%9E%9C%E8%A7%86%E9%A2%91.mov",
+      "ok": true,
+      "code": "200",
+      "note": "ct=video/quicktime",
+      "source": "curl",
+      "used_in": [
+        "show.md"
+      ]
+    },
+    {
+      "url": "https://iotx-haas-linkin.oss-cn-shanghai.aliyuncs.com/o/config/public-examples/input.zip",
+      "ok": true,
+      "code": "200",
+      "note": "ct=application/zip",
+      "source": "curl",
+      "used_in": [
+        "app/ui/input.md"
+      ]
+    },
+    {
+      "url": "https://nodejs.org/",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "quick/env.md"
+      ]
+    },
+    {
+      "url": "https://nodejs.org/api/fs.html#fspromisesreadfilepath-options",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "jsapi/ext/params.md"
+      ]
+    },
+    {
+      "url": "https://nodejs.org/zh-cn/",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "quick/env.md"
+      ]
+    },
+    {
+      "url": "https://nodejs.org/zh-cn/download/",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "quick/env.md"
+      ]
+    },
+    {
+      "url": "https://raw.githubusercontent.com/penosext/bs_haasui/refs/heads/master/falcon-demo-v2.zip",
+      "ok": true,
+      "code": "200",
+      "note": "ct=application/zip",
+      "source": "curl",
+      "used_in": [
+        "opensource/case1.md"
+      ]
+    },
+    {
+      "url": "https://raw.githubusercontent.com/penosext/bs_haasui/refs/heads/master/haas-ui-watch.zip",
+      "ok": true,
+      "code": "200",
+      "note": "可下载 (实测获取 512KB, application/zip; 首次检测超时为偶发)",
+      "source": "download-test",
+      "used_in": [
+        "opensource/case5.md"
+      ]
+    },
+    {
+      "url": "https://raw.githubusercontent.com/penosext/bs_haasui/refs/heads/master/haasui_air_condition.zip",
+      "ok": true,
+      "code": "200",
+      "note": "ct=application/zip",
+      "source": "curl",
+      "used_in": [
+        "opensource/case3.md"
+      ]
+    },
+    {
+      "url": "https://raw.githubusercontent.com/penosext/bs_haasui/refs/heads/master/haasui_factory_test.zip",
+      "ok": true,
+      "code": "200",
+      "note": "ct=application/zip",
+      "source": "curl",
+      "used_in": [
+        "opensource/case6.md"
+      ]
+    },
+    {
+      "url": "https://raw.githubusercontent.com/penosext/bs_haasui/refs/heads/master/haasui_smart_clock.zip",
+      "ok": false,
+      "code": "TIMEOUT",
+      "note": "下载测试超时 0 字节 (偶发可访问, 不稳定)",
+      "source": "download-test",
+      "used_in": [
+        "opensource/case2.md"
+      ]
+    },
+    {
+      "url": "https://raw.githubusercontent.com/penosext/bs_haasui/refs/heads/master/timer-examples.zip",
+      "ok": true,
+      "code": "200",
+      "note": "可下载 (实测完整获取 2963B, application/zip)",
+      "source": "download-test",
+      "used_in": [
+        "opensource/case4.md"
+      ]
+    },
+    {
+      "url": "https://registry.npmmirror.com",
+      "ok": true,
+      "code": "200",
+      "note": "ct=application/json; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "quick/env.md"
+      ]
+    },
+    {
+      "url": "https://vscode.cdn.azure.cn/stable/899d46d82c4c95423fb7e10e68eba52050e30ba3/VSCode-darwin-universal.zip",
+      "ok": false,
+      "code": "SSL_ERROR",
+      "note": "TLS 握手失败(unexpected eof), 0 字节 — VSCode Mac 下载不可用",
+      "source": "download-test",
+      "used_in": [
+        "quick/env.md"
+      ]
+    },
+    {
+      "url": "https://vscode.cdn.azure.cn/stable/899d46d82c4c95423fb7e10e68eba52050e30ba3/VSCodeUserSetup-x64-1.63.2.exe",
+      "ok": false,
+      "code": "SSL_ERROR",
+      "note": "TLS 握手失败(unexpected eof), 0 字节 — VSCode Windows 下载不可用",
+      "source": "download-test",
+      "used_in": [
+        "quick/env.md"
+      ]
+    },
+    {
+      "url": "https://vscode.cdn.azure.cn/stable/899d46d82c4c95423fb7e10e68eba52050e30ba3/code_1.63.2-1639562499_amd64.deb",
+      "ok": false,
+      "code": "SSL_ERROR",
+      "note": "TLS 握手失败(unexpected eof), 0 字节 — VSCode Linux 下载不可用",
+      "source": "download-test",
+      "used_in": [
+        "quick/env.md"
+      ]
+    },
+    {
+      "url": "https://vuejs.org/images/logo.png",
+      "ok": true,
+      "code": "200",
+      "note": "ct=image/png",
+      "source": "curl",
+      "used_in": [
+        "app/ui/image.md"
+      ]
+    },
+    {
+      "url": "https://www.baidu.com",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "jsapi/bashi/http.md"
+      ]
+    },
+    {
+      "url": "https://www.runoob.com/nodejs/nodejs-npm.html",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=UTF-8",
+      "source": "curl",
+      "used_in": [
+        "quick/env.md"
+      ]
+    },
+    {
+      "url": "https://www.runoob.com/nodejs/nodejs-tutorial.html",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=UTF-8",
+      "source": "curl",
+      "used_in": [
+        "quick/env.md"
+      ]
+    },
+    {
+      "url": "https://www.yuque.com/attachments/yuque/0/2023/pdf/1434115/1688042428435-88137554-4b0c-4be0-bc1c-b21f610a6996.pdf",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "jsapi/ext/compile.md"
+      ]
+    },
+    {
+      "url": "https://www.yuque.com/wcye0k/haasui/athe1h",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "opensource/case5.md"
+      ]
+    },
+    {
+      "url": "https://www.yuque.com/wcye0k/haasui/uymera",
+      "ok": true,
+      "code": "200",
+      "note": "ct=text/html; charset=utf-8",
+      "source": "curl",
+      "used_in": [
+        "quick/env.md"
+      ]
+    }
+  ]
+}
