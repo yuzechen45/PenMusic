@@ -1,0 +1,365 @@
+/*
+ * 通用样式基座。
+ *
+ * 两条硬性纪律（都是踩过坑的）：
+ *
+ * 1. 所有带 padding 的容器必须写 box-sizing: border-box。
+ *    本平台默认是 content-box，而 flex 列方向下子元素会被拉伸到父容器宽度，
+ *    此时 padding 会「加」在宽度之外，元素比父容器还宽 —— 整屏横向溢出，
+ *    表现就是 UI 整体偏移。根容器用 100vw/100vh，不依赖 $falcon.env。
+ *
+ * 2. 尺寸一律用 vh（见 var.less），不在 JS 里算 px。
+ *
+ * falcon-styler / Weex 限制：
+ *   - 只支持单类名选择器，禁止 `.a .b` / `.a.b` / 标签选择器 / 逗号分组
+ *   - border-radius 只接受单个数值或 px 类单位
+ *   - display 只支持 flex
+ *   - overflow 只支持 visible / hidden
+ *   - 不支持 em / rem
+ */
+
+@import "./var.less";
+
+/* ---------- 页面骨架 ---------- */
+
+.page {
+  width: 100vw;
+  height: 100vh;
+  box-sizing: border-box;
+  background-color: @bg;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  height: @topbar-h;
+  box-sizing: border-box;
+  padding: 0 3vh;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  background-color: @bg-elev;
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: @line;
+}
+
+.body {
+  flex: 1;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+
+.filler {
+  flex: 1;
+}
+
+/*
+ * 按下反馈的底色层。
+ *
+ * 用户要的效果是「按下去边框向内收缩，文字大小不变，且不能收到压过文字」。
+ * 直接缩盒子会连文字一起缩（scale）或让文字换行（改 padding），两条都不行，
+ * 所以把**底色单独做一层**铺在父容器里（四边 0 铺满），按下时只把这层的
+ * 四边往里收 1.2~1.4vh —— 视觉上是「卡片边框缩进去了」，文字原地不动。
+ *
+ * 三个实现约束：
+ *   1. transition 必须写成分量（简写会被 falcon-styler 解析成数字，见 LyricPanel 的先例）；
+ *   2. 父容器要给 position: relative + overflow: hidden，否则底层会溢出圆角；
+ *   3. 四个方向的过渡属性都要列出来，只写一个的话另外三边是瞬间跳变。
+ */
+.press-bg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  transition-property: top, bottom, left, right;
+  transition-duration: 110ms;
+  transition-timing-function: ease-out;
+}
+
+.hstack {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.vstack {
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- 文本 ---------- */
+
+.t-title {
+  font-size: @fs-xl;
+  color: @text;
+  font-weight: bold;
+}
+
+.t-strong {
+  font-size: @fs-md;
+  color: @text;
+  font-weight: bold;
+}
+
+.t-body {
+  font-size: @fs-md;
+  color: @text;
+}
+
+.t-dim {
+  font-size: @fs-sm;
+  color: @text-dim;
+}
+
+.t-mute {
+  font-size: @fs-xs;
+  color: @text-mute;
+}
+
+.t-accent {
+  color: @accent;
+}
+
+.t-warn {
+  color: @warn;
+}
+
+.t-danger {
+  color: @danger;
+}
+
+.t-center {
+  text-align: center;
+}
+
+.t-ellipsis {
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 胶囊按钮 ---------- */
+
+.pill {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  padding: 0 3.4vh;
+  height: 9vh;
+  border-radius: @r-pill;
+  background-color: @surface-2;
+  border-width: 1px;
+  border-style: solid;
+  border-color: @line;
+}
+
+.pill:active {
+  background-color: @surface-3;
+}
+
+.pill-on {
+  background-color: @accent-soft;
+  border-color: @accent;
+}
+
+.pill-primary {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4.6vh;
+  height: 12.5vh;
+  border-radius: @r-pill;
+  background-color: @accent;
+}
+
+.pill-primary:active {
+  background-color: @accent-dim;
+}
+
+.pill-ghost {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  padding: 0 3.4vh;
+  height: 9vh;
+  border-radius: @r-pill;
+  background-color: @bg-elev;
+  border-width: 1px;
+  border-style: solid;
+  border-color: @line;
+}
+
+.pill-ghost:active {
+  background-color: @surface-3;
+}
+
+.pill-text {
+  font-size: @fs-sm;
+  color: @text;
+}
+
+.pill-text-on {
+  font-size: @fs-sm;
+  color: @accent;
+  font-weight: bold;
+}
+
+.pill-text-ink {
+  font-size: @fs-md;
+  color: @text-ink;
+  font-weight: bold;
+}
+
+/* ---------- 卡片 ---------- */
+
+.card {
+  box-sizing: border-box;
+  background-color: @surface;
+  border-width: 1px;
+  border-style: solid;
+  border-color: @line;
+  border-radius: @r-md;
+  box-shadow: @shadow-soft;
+}
+
+.card-flat {
+  box-sizing: border-box;
+  background-color: @surface;
+  border-width: 1px;
+  border-style: solid;
+  border-color: @line;
+  border-radius: @r-md;
+}
+
+/* ---------- 列表行 ---------- */
+
+.row {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: @row-h;
+  padding: 0 3vh;
+  background-color: @bg;
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: @line;
+}
+
+.row:active {
+  background-color: @surface;
+}
+
+.row-on {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: @row-h;
+  padding: 0 3vh;
+  background-color: @accent-soft;
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: @line;
+}
+
+.row-gutter {
+  box-sizing: border-box;
+  width: 13vh;
+  height: 13vh;
+  border-radius: @r-sm;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: @surface-2;
+}
+
+.row-gutter-on {
+  box-sizing: border-box;
+  width: 13vh;
+  height: 13vh;
+  border-radius: @r-sm;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: @accent;
+}
+
+/* ---------- 遮罩与面板 ---------- */
+
+.mask {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(4, 7, 10, 0.82);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 900;
+}
+
+.sheet {
+  box-sizing: border-box;
+  padding: @sp-3;
+  background-color: @surface;
+  border-width: 1px;
+  border-style: solid;
+  border-color: @line-strong;
+  border-radius: @r-lg;
+  box-shadow: @shadow;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- 提示条 ---------- */
+
+.toast {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 3vh;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  z-index: 950;
+}
+
+.toast-inner {
+  box-sizing: border-box;
+  padding: 1.1vh 3vh;
+  background-color: @surface-3;
+  border-width: 1px;
+  border-style: solid;
+  border-color: @line-strong;
+  border-radius: @r-pill;
+  box-shadow: @shadow;
+}
+
+.toast-text {
+  font-size: @fs-sm;
+  color: @text;
+}
+
+/* ---------- 滚动容器 ---------- */
+
+.scroll {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background-color: @bg;
+}

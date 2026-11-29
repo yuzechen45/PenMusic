@@ -1,0 +1,18 @@
+{
+  "pages": {
+    "index": "pages/index/index.vue",
+    "page": "pages/page/page.vue",
+    "player": "pages/player/player.vue",
+    "settings": "pages/settings/settings.vue",
+    "about": "pages/about/about.vue",
+    "video": "pages/video/video.vue",
+    "sheets": "pages/sheets/sheets.vue"
+  },
+  "options": {
+    "style": {
+      "lessPaths": [
+        "styles"
+      ]
+    }
+  }
+}

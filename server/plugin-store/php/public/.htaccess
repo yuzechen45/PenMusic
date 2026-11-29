@@ -1,0 +1,22 @@
+# Apache 2.4 的兜底规则。用 Nginx 的话见 README 里对应的片段。
+#
+# 1) 只对站点根生效，不做任何重写 —— 本商店全是静态文件 + 一个 index.php，
+#    不需要伪静态，也就没有「重写规则写错把插件源码当 PHP 执行」的可能。
+# 2) 这一条很关键：插件目录里任何能被执行的东西都封掉。
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Referrer-Policy "no-referrer"
+</IfModule>
+
+# 目录里没有 index 时不要列目录
+Options -Indexes
+
+# 清单要能被词典笔直接拉，缓存短一点，改完很快生效
+<FilesMatch "^manifest\.json$">
+    <IfModule mod_headers.c>
+        Header set Cache-Control "public, max-age=60"
+    </IfModule>
+    ForceType application/json
+</FilesMatch>

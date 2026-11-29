@@ -1,0 +1,112 @@
+/*
+ * 列表页骨架 —— 只给「左侧悬浮导航 + 右侧卡片列表」这一套版式的三个页面用：
+ *   首页 pages/index、设置页 pages/settings、关于页 pages/about。
+ *
+ * 为什么单独一个文件（而不是各页抄一份，也不是塞进 base.less）：
+ *
+ * 1. 本平台把样式**按类名全局注册，重复定义谁最后注册谁生效**。
+ *    这三个页面原先各抄了一份 `.home/.main/.well/.list/.head`，内容当时完全一样，
+ *    所以看不出问题 —— 但只要以后只改其中一个，另外两个就会按「谁最后加载」
+ *    随机变样，表现成「某个页面样式坏了」，极难定位。
+ *    名字只留一处定义，注册多少次结果都一样，加载顺序再变也稳。
+ *    （`tools/check-classes.js` 就是专门体检这件事的。）
+ *
+ * 2. 不能塞进 base.less：base.less 被**每个组件** import，
+ *    组件 bundle 会把里面的类名再注册一遍，骨架放进去等于
+ *    「谁最后加载谁决定骨架」，那恰恰是要避免的。
+ *    本文件**只由上面那三个页面 import**，组件碰不到它。
+ *
+ * 3. 由此得出一条硬性纪律：**页面自己的类名不要用这里这些**。
+ *    播放页的顶栏叫 `.pb-head`、诊断页的滚动区叫 `.diag-list`，都不是 `.head`/`.list`，
+ *    就是为了跟这里彻底错开。
+ *
+ * 尺寸全部沿用首页（参考图量出来的那套），改这里 = 三个页面一起改，不会有人掉队。
+ */
+
+@import "./var.less";
+
+/* 整页：左边一条固定宽的导航轨道，右边内容区 */
+.home {
+  width: 100vw;
+  height: 100vh;
+  box-sizing: border-box;
+  background-color: @bg;
+  display: flex;
+  flex-direction: row;
+}
+
+.main {
+  position: relative;
+  flex: 1;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding-right: 5vh;
+}
+
+/*
+ * 整页只有一个底色（@bg）。
+ * scroller 必须**显式**写底色，不写会落到组件自带的默认底色上（底色不一致的元凶）。
+ */
+.well {
+  flex: 1;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background-color: @bg;
+  overflow: hidden;
+}
+
+.list {
+  flex: 1;
+  background-color: @bg;
+}
+
+/*
+ * Header 在 scroller **里面**，所以它跟着列表一起滚走，不是固定条。
+ * 左右内边距与列表内层一致（1.6vw），标题与卡片左边缘对齐。
+ */
+.head {
+  box-sizing: border-box;
+  padding: 5vh 2vh 2vh 2vh;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.head-title {
+  font-size: 12vh;
+  color: @text;
+  font-weight: bold;
+}
+
+.head-count {
+  font-size: @fs-count;
+  color: @text-mute;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+/*
+ * 提示条（吐司）。
+ *
+ * 为什么不写成 `class="toast page-toast"`（复用 base.less 的 `.toast` + 只覆盖 bottom）：
+ * 那样两个类都写 `bottom`，谁生效要看运行时的类名合并规则 ——
+ * 又是一个「赌顺序」。`.bar-btn` 当初就是为了这个才自带整套样式的。
+ * 所以这里同样**自带一整套属性**，属性值逐条抄自 base.less 的 `.toast`，
+ * 只把 bottom 从 3vh 改成 22vh（首页悬浮播放条高 21vh + 底边距 2.5vh，3vh 会被盖住）。
+ *
+ * 另起名字还顺带解决了另一件事：base.less 的类名会被**每个组件**重新注册一遍，
+ * 覆盖它等于把结果交给加载顺序；这个类名只有这三个页面 import，谁也动不了。
+ */
+.page-toast {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 22vh;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  z-index: 950;
+}

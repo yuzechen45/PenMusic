@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#fb7299">
+<title>PenMusic · 词典笔上的离线音乐播放器</title>
+<meta name="description" content="PenMusic：为词典笔打造的本地音乐播放器。曲库扫描、逐字歌词、封面、倍速、蓝牙输出、MusicFree 在线音源插件，全部离线可用。">
+<link rel="icon" href="screenshot/app-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="PenMusic · 词典笔上的离线音乐播放器">
+<meta property="og:description" content="曲库扫描、逐字歌词、蓝牙输出、在线音源插件 —— 装进词典笔，离线也能放。">
+<meta property="og:image" content="screenshot/capture_20261005_170041.png">
+<meta property="og:url" content="https://studio.furina1314.top">
+<style>
+  :root {
+    color-scheme: light dark;
+    --pink: #fb7299;
+    --pink-d: #d92f68;
+    --pink-l: #ff9db9;
+    --blue: #23ade5;
+    --violet: #8b7bff;
+    --ink: #1c2233;
+    --muted: #667089;
+    --line: rgba(28, 34, 51, .1);
+    --bg: #f5f6fb;
+    --card: rgba(255, 255, 255, .72);
+    --card-solid: #fff;
+    --field: rgba(255, 255, 255, .9);
+    --field-line: rgba(28, 34, 51, .16);
+    --shadow: 0 1px 2px rgba(28, 34, 51, .04), 0 12px 32px -12px rgba(28, 34, 51, .16);
+    --shadow-lg: 0 2px 4px rgba(28, 34, 51, .05), 0 30px 70px -24px rgba(217, 47, 104, .28);
+    --ease: cubic-bezier(.2, .8, .2, 1);
+    --spring: cubic-bezier(.34, 1.56, .64, 1);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #eceef6;
+      --muted: #9aa3bb;
+      --line: rgba(255, 255, 255, .1);
+      --bg: #0b0d15;
+      --card: rgba(255, 255, 255, .055);
+      --card-solid: #151826;
+      --field: rgba(255, 255, 255, .06);
+      --field-line: rgba(255, 255, 255, .16);
+      --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 14px 36px -14px rgba(0, 0, 0, .6);
+      --shadow-lg: 0 2px 4px rgba(0, 0, 0, .3), 0 30px 80px -24px rgba(251, 114, 153, .35);
+      --pink-d: #ff6b97;
+    }
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  /* 横向裁剪放到 html 上，避免 body 成为滚动容器而破坏 sticky */
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; overflow-x: hidden; }
+  body {
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--ink);
+    font: 15px/1.65 system-ui, -apple-system, "Segoe UI", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    position: relative;
+  }
+  ::selection { background: rgba(251, 114, 153, .3); }
+  a { color: var(--pink-d); text-decoration: none; transition: color .2s, opacity .2s; }
+  a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+  /* ---------- 极光背景 ---------- */
+  .aurora {
+    position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
+  }
+  .aurora i {
+    position: absolute; width: 62vmax; height: 62vmax; border-radius: 50%;
+    will-change: transform;
+  }
+  .aurora i:nth-child(1) {
+    left: -18vmax; top: -26vmax;
+    background: radial-gradient(closest-side, rgba(251, 114, 153, .42), transparent);
+    animation: drift1 26s ease-in-out infinite alternate;
+  }
+  .aurora i:nth-child(2) {
+    right: -22vmax; top: -14vmax;
+    background: radial-gradient(closest-side, rgba(35, 173, 229, .34), transparent);
+    animation: drift2 32s ease-in-out infinite alternate;
+  }
+  .aurora i:nth-child(3) {
+    left: 18vw; bottom: -38vmax;
+    background: radial-gradient(closest-side, rgba(139, 123, 255, .3), transparent);
+    animation: drift3 38s ease-in-out infinite alternate;
+  }
+  .aurora::before {
+    content: ""; position: absolute; inset: 0;
+    background-image: radial-gradient(var(--line) 1px, transparent 1.4px);
+    background-size: 28px 28px;
+    -webkit-mask-image: radial-gradient(ellipse at 50% 0, #000, transparent 70%);
+    mask-image: radial-gradient(ellipse at 50% 0, #000, transparent 70%);
+  }
+  .aurora::after {
+    content: ""; position: absolute; inset: 0;
+    background: radial-gradient(520px circle at var(--gx, 50%) var(--gy, 20%), rgba(251, 114, 153, .13), transparent 60%);
+  }
+  @media (prefers-color-scheme: dark) {
+    .aurora i:nth-child(1) { background: radial-gradient(closest-side, rgba(251, 114, 153, .3), transparent); }
+    .aurora i:nth-child(2) { background: radial-gradient(closest-side, rgba(35, 173, 229, .24), transparent); }
+    .aurora i:nth-child(3) { background: radial-gradient(closest-side, rgba(139, 123, 255, .26), transparent); }
+  }
+  @keyframes drift1 { to { transform: translate3d(14vmax, 10vmax, 0) scale(1.15); } }
+  @keyframes drift2 { to { transform: translate3d(-12vmax, 14vmax, 0) scale(.9); } }
+  @keyframes drift3 { to { transform: translate3d(-16vmax, -8vmax, 0) scale(1.2); } }
+
+  /* ---------- 页头 ---------- */
+  header {
+    position: sticky; top: 0; z-index: 20; height: 68px;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; padding: 0 max(20px, calc((100% - 1120px) / 2));
+    background: color-mix(in srgb, var(--bg) 72%, transparent);
+    backdrop-filter: blur(18px) saturate(1.4);
+    -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    border-bottom: 1px solid transparent;
+    transition: border-color .3s, background .3s;
+  }
+  header.scrolled {
+    border-bottom-color: var(--line);
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+  }
+  .brand {
+    display: flex; align-items: center; gap: 10px;
+    font-weight: 700; font-size: 16px; color: var(--ink);
+    text-decoration: none;
+  }
+  .brand img { border-radius: 9px; }
+  .brand:hover { text-decoration: none; }
+  nav span { font-size: 13px; color: var(--muted); }
+
+  /* ---------- Hero ---------- */
+  .hero {
+    position: relative; min-height: calc(100vh - 68px);
+    display: grid; place-items: center; text-align: center;
+    padding: 40px 20px 80px; overflow: hidden;
+  }
+  .hero-stage {
+    position: relative; z-index: 2;
+    will-change: transform, opacity;
+  }
+  .logo-wrap {
+    display: inline-block; margin-bottom: 24px;
+    animation: floatLogo 5s ease-in-out infinite;
+  }
+  @keyframes floatLogo {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-10px); }
+  }
+  .hero-logo {
+    width: 128px; height: 128px; border-radius: 28px;
+    box-shadow: var(--shadow-lg);
+  }
+  .hero-title {
+    font-size: clamp(48px, 10vw, 88px);
+    font-weight: 800; letter-spacing: -.04em; line-height: 1.05;
+    margin-bottom: 14px;
+  }
+  .hero-title span {
+    display: inline-block;
+    background: linear-gradient(135deg, var(--pink), var(--pink-d), var(--violet));
+    -webkit-background-clip: text; background-clip: text;
+    color: transparent;
+    animation: titleIn .7s var(--spring) both;
+  }
+  .hero-title span:nth-child(1) { animation-delay: .05s; }
+  .hero-title span:nth-child(2) { animation-delay: .13s; }
+  .hero-title span:nth-child(3) { animation-delay: .21s; }
+  .hero-title span:nth-child(4) { animation-delay: .29s; }
+  .hero-title span:nth-child(5) { animation-delay: .37s; }
+  .hero-title span:nth-child(6) { animation-delay: .45s; }
+  .hero-title span:nth-child(7) { animation-delay: .53s; }
+  .hero-title span:nth-child(8) { animation-delay: .61s; }
+  @keyframes titleIn {
+    from { opacity: 0; transform: translateY(30px) rotate(6deg); }
+    to { opacity: 1; transform: translateY(0) rotate(0); }
+  }
+  .hero-sub {
+    font-size: clamp(15px, 2.2vw, 18px);
+    color: var(--muted); margin-bottom: 32px;
+  }
+  .hero-actions {
+    display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;
+  }
+
+  /* ---------- 按钮 ---------- */
+  .button {
+    position: relative; overflow: hidden;
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 13px 28px; border-radius: 99px;
+    font-weight: 650; font-size: 15px; cursor: pointer;
+    border: none; text-decoration: none;
+    transition: transform .35s var(--spring), box-shadow .35s, background .3s;
+  }
+  .button.cta {
+    color: #fff;
+    background: linear-gradient(135deg, var(--pink), var(--pink-d));
+    box-shadow: 0 12px 34px -12px rgba(217, 47, 104, .9);
+  }
+  .button.cta:hover {
+    transform: translateY(-3px) scale(1.02);
+    box-shadow: 0 18px 44px -12px rgba(217, 47, 104, 1);
+    text-decoration: none;
+  }
+  .button.cta:active { transform: translateY(0) scale(.98); }
+  .ghost {
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 13px 28px; border-radius: 99px;
+    font-weight: 650; font-size: 15px;
+    color: var(--ink);
+    background: var(--card);
+    border: 1px solid var(--line);
+    backdrop-filter: blur(12px);
+    transition: transform .35s var(--spring), background .3s, border-color .3s;
+  }
+  .ghost:hover {
+    transform: translateY(-3px);
+    background: var(--card-solid);
+    border-color: var(--pink-l);
+    text-decoration: none;
+  }
+  .ripple {
+    position: absolute; border-radius: 50%;
+    background: rgba(255, 255, 255, .45);
+    transform: scale(0); animation: rippleGo .6s ease-out forwards;
+    pointer-events: none;
+  }
+  @keyframes rippleGo { to { transform: scale(2.6); opacity: 0; } }
+
+  /* ---------- 滚动提示 ---------- */
+  .scroll-cue {
+    position: absolute; bottom: 28px; left: 50%; transform: translateX(-50%);
+    width: 24px; height: 40px; border-radius: 14px;
+    border: 2px solid var(--line);
+    display: grid; place-items: start center; padding-top: 7px;
+  }
+  .scroll-cue i {
+    width: 4px; height: 8px; border-radius: 2px;
+    background: var(--pink);
+    animation: cue 1.8s ease-in-out infinite;
+  }
+  @keyframes cue {
+    0%, 100% { transform: translateY(0); opacity: 1; }
+    60% { transform: translateY(14px); opacity: .2; }
+  }
+
+  /* ---------- 故事滚动区（钉住） ---------- */
+  .story {
+    position: relative; min-height: 420vh;
+  }
+  .story-stage {
+    position: sticky; top: 0; height: 100vh;
+    display: grid; place-items: center; overflow: hidden;
+  }
+  /* 滚动驱动动画不叠加 CSS 过渡 */
+  .slide {
+    position: absolute; text-align: center; padding: 0 24px;
+    will-change: transform, opacity, filter;
+  }
+  .slide .kicker {
+    font-size: 13px; font-weight: 700; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--pink-d); margin-bottom: 10px;
+  }
+  .slide .big {
+    font-size: clamp(64px, 14vw, 140px);
+    font-weight: 800; letter-spacing: -.05em; line-height: 1;
+    background: linear-gradient(135deg, var(--ink) 20%, var(--pink-d) 80%);
+    -webkit-background-clip: text; background-clip: text;
+    color: transparent; margin-bottom: 12px;
+  }
+  .slide .lead {
+    font-size: clamp(15px, 2.4vw, 19px);
+    color: var(--muted); max-width: 42ch; margin: 0 auto;
+  }
+  .story-dots {
+    position: absolute; right: max(20px, calc((100% - 1120px) / 2));
+    top: 50%; transform: translateY(-50%);
+    list-style: none; display: flex; flex-direction: column; gap: 12px;
+  }
+  .story-dots li {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--line);
+    transition: background .35s, transform .35s;
+  }
+  .story-dots li.on {
+    background: var(--pink);
+    transform: scale(1.5);
+    box-shadow: 0 0 12px rgba(251, 114, 153, .7);
+  }
+
+  /* ---------- 宣言文字 ---------- */
+  .manifesto {
+    position: relative; min-height: 300vh;
+  }
+  .manifesto .story-stage {
+    display: grid; place-items: center;
+  }
+  .words {
+    font-size: clamp(24px, 5vw, 48px);
+    font-weight: 750; line-height: 1.5;
+    text-align: center; max-width: 20ch;
+    letter-spacing: -.02em;
+  }
+  .words b { color: var(--pink-d); }
+  .words .ch {
+    opacity: .12;
+    transition: opacity .35s ease, transform .35s var(--ease);
+    display: inline-block;
+  }
+  .words .ch.lit {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  /* ---------- 跑马灯 ---------- */
+  .marquee {
+    padding: 60px 0; overflow: hidden;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  /* 动画作用在整条轨道上，内容复制一份，才能无缝循环 */
+  .marquee-row {
+    display: flex; width: max-content; white-space: nowrap;
+    font-size: clamp(28px, 5vw, 54px);
+    font-weight: 800; letter-spacing: -.02em;
+    color: var(--ink);
+    animation: marquee 22s linear infinite;
+  }
+  .marquee-row.outline span {
+    color: transparent;
+    -webkit-text-stroke: 1.5px var(--line);
+  }
+  .marquee-row span {
+    display: inline-block;
+    padding-right: 2em;
+  }
+  .marquee-row[data-speed="-0.35"] { animation-direction: reverse; }
+  @keyframes marquee { to { transform: translateX(-50%); } }
+
+  /* ---------- 步骤 ---------- */
+  .steps {
+    max-width: 1120px; margin: 0 auto;
+    padding: 110px 24px 80px;
+  }
+  .eyebrow {
+    text-align: center; font-size: 13px; font-weight: 700;
+    letter-spacing: .14em; text-transform: uppercase;
+    color: var(--pink-d); margin-bottom: 48px;
+  }
+  .steps ol {
+    list-style: none;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 20px;
+  }
+  .step {
+    position: relative;
+    padding: 32px 26px 36px;
+    border-radius: 20px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    backdrop-filter: blur(14px);
+    transition: transform .45s var(--ease), box-shadow .45s, border-color .35s;
+    will-change: transform;
+  }
+  .step:hover {
+    transform: translateY(-6px);
+    box-shadow: var(--shadow-lg);
+    border-color: rgba(251, 114, 153, .3);
+  }
+  .step .no {
+    display: inline-block;
+    font-size: 13px; font-weight: 800; letter-spacing: .08em;
+    color: var(--pink-d);
+    margin-bottom: 16px;
+  }
+  .step h3 { font-size: 17px; font-weight: 720; margin-bottom: 8px; }
+  .step p { font-size: 14px; color: var(--muted); line-height: 1.65; }
+
+  /* ---------- 截图区 ---------- */
+  .shots { padding-bottom: 40px; }
+  .shots-grid {
+    list-style: none;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+    gap: 20px;
+  }
+  .shot { padding: 18px 18px 26px; }
+  .shot-link { display: block; }
+  .shot-img {
+    display: block; width: 100%; height: auto;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: #000;
+  }
+  .shot h3 { margin-top: 18px; }
+  .shot-note { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+
+  /* ---------- 下载区 ---------- */
+  .buy {
+    max-width: 1120px; margin: 0 auto;
+    padding: 0 24px 120px;
+  }
+  .buy-head {
+    text-align: center; margin-bottom: 44px;
+  }
+  .buy-head .eyebrow { margin-bottom: 14px; }
+  .display {
+    font-size: clamp(30px, 5.5vw, 54px);
+    font-weight: 800; letter-spacing: -.035em; line-height: 1.12;
+  }
+  .display em {
+    font-style: normal;
+    background: linear-gradient(135deg, var(--pink), var(--pink-d));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .purchase-form {
+    max-width: 520px; margin: 0 auto;
+    padding: 36px 32px 40px;
+    border-radius: 24px;
+    background: var(--card-solid);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-lg);
+    position: relative;
+    transition: transform .4s var(--ease);
+  }
+  .purchase-form h2 {
+    font-size: 20px; font-weight: 720; margin-bottom: 26px;
+    text-align: center;
+  }
+  .purchase-form label {
+    display: block; font-size: 13px; font-weight: 650;
+    margin-bottom: 22px;
+  }
+  .purchase-form label .optional {
+    font-weight: 400; color: var(--muted); font-size: 12px;
+  }
+  .purchase-form input {
+    display: block; width: 100%; margin-top: 8px;
+    padding: 13px 15px; border-radius: 12px;
+    font: inherit; font-size: 15px;
+    color: var(--ink);
+    background: var(--field);
+    border: 1px solid var(--field-line);
+    outline: none;
+    transition: border-color .25s, box-shadow .25s;
+  }
+  .purchase-form input:focus {
+    border-color: var(--pink);
+    box-shadow: 0 0 0 4px rgba(251, 114, 153, .14);
+  }
+  .purchase-form input::placeholder { color: var(--muted); opacity: .7; }
+  .purchase-form .muted {
+    font-size: 12.5px; color: var(--muted); line-height: 1.6;
+    margin: 6px 0 24px;
+  }
+  .purchase-form button {
+    position: relative; overflow: hidden;
+    width: 100%; padding: 15px;
+    border: none; border-radius: 14px;
+    font: inherit; font-size: 15px; font-weight: 700;
+    color: #fff; cursor: pointer;
+    background: linear-gradient(135deg, var(--pink), var(--pink-d));
+    box-shadow: 0 12px 30px -12px rgba(217, 47, 104, .85);
+    transition: transform .35s var(--spring), box-shadow .35s, opacity .3s;
+  }
+  .purchase-form button:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 18px 40px -12px rgba(217, 47, 104, 1);
+  }
+  .purchase-form button:active { transform: translateY(0) scale(.98); }
+  .purchase-form button.is-loading {
+    opacity: .6; pointer-events: none;
+  }
+  .purchase-form button.is-loading::after {
+    content: ""; display: inline-block;
+    width: 14px; height: 14px; margin-left: 8px;
+    border: 2px solid rgba(255,255,255,.4);
+    border-top-color: #fff; border-radius: 50%;
+    animation: spin .7s linear infinite;
+    vertical-align: -2px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- 页脚 ---------- */
+  footer {
+    padding: 40px 24px;
+    text-align: center;
+    font-size: 13px; color: var(--muted);
+    border-top: 1px solid var(--line);
+  }
+  footer a { color: var(--muted); margin-left: 12px; }
+  footer a:hover { color: var(--pink-d); }
+
+  /* ---------- 揭示动画 ---------- */
+  [data-reveal] {
+    opacity: 0;
+    transform: translateY(32px);
+    transition: opacity .85s var(--ease), transform .85s var(--ease);
+  }
+  [data-reveal].in {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  /* ---------- 响应式 ---------- */
+  @media (max-width: 720px) {
+    .hero-logo { width: 96px; height: 96px; border-radius: 22px; }
+    .story-dots { right: 14px; }
+    .steps { padding-top: 80px; }
+    .shots-grid { grid-template-columns: 1fr; }
+    .purchase-form { padding: 28px 22px 32px; }
+  }
+
+  /* ---------- 无障碍：减弱动效 ---------- */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .001ms !important;
+      scroll-behavior: auto !important;
+    }
+    [data-reveal] { opacity: 1; transform: none; }
+    .words .ch { opacity: 1; }
+    .hero-title span { opacity: 1; }
+
+    /* 钉住式滚动动画在减弱动效下改为静态平铺，避免所有 slide 叠在一起 */
+    .story, .manifesto { min-height: 0; }
+    .story-stage {
+      position: static; height: auto; padding: 80px 24px;
+      display: grid; place-items: center; gap: 48px;
+    }
+    .slide {
+      position: static; opacity: 1 !important;
+      transform: none !important; filter: none !important;
+    }
+    .story-dots { display: none; }
+  }
+</style>
+</head>
+<body>
+
+  <!-- 极光背景 -->
+  <div class="aurora" aria-hidden="true">
+    <i></i><i></i><i></i>
+  </div>
+
+  <!-- 页头 -->
+  <header>
+    <a class="brand" href="#">
+      <img src="screenshot/app-icon.png" width="36" height="36" alt="PenMusic 图标">
+      PenMusic
+    </a>
+    <nav><span>词典笔离线音乐播放器 · v1.8.0</span></nav>
+  </header>
+
+  <main>
+
+    <!-- ================= Hero ================= -->
+    <section class="hero" data-hero>
+      <div class="hero-stage">
+        <span class="logo-wrap">
+          <img class="hero-logo" src="screenshot/app-icon.png" width="128" height="128" alt="PenMusic">
+        </span>
+
+        <h1 class="hero-title" aria-label="PenMusic">
+          <span aria-hidden="true">P</span>
+          <span aria-hidden="true">e</span>
+          <span aria-hidden="true">n</span>
+          <span aria-hidden="true">M</span>
+          <span aria-hidden="true">u</span>
+          <span aria-hidden="true">s</span>
+          <span aria-hidden="true">i</span>
+          <span aria-hidden="true">c</span>
+        </h1>
+
+        <p class="hero-sub">为词典笔打造的本地音乐播放器，完全免费 —— 曲库扫描、逐字歌词、蓝牙输出，全部离线可用。</p>
+
+        <p class="hero-actions">
+          <a class="button cta" href="#download">免费下载 · v1.8.0</a>
+          <a class="ghost" href="#shots">看看界面</a>
+        </p>
+      </div>
+
+      <div class="scroll-cue" aria-hidden="true"><i></i></div>
+    </section>
+
+    <!-- ================= 故事滚动区 ================= -->
+    <section class="story" id="story" aria-label="产品亮点">
+      <div class="story-stage">
+
+        <article class="slide s1">
+          <p class="kicker">本地曲库</p>
+          <p class="big">离线</p>
+          <p class="lead">递归扫描 /userdisk/Music，mp3、flac、wav、m4a、ape…… 歌词、封面、时长都在本机读，不联网也能放。</p>
+        </article>
+
+        <article class="slide s2">
+          <p class="kicker">在线音源</p>
+          <p class="big">插件</p>
+          <p class="lead">MusicFree 插件协议（实验室）：多音源并发搜索、歌单导入、批量下载、音源探测，一个插件坏了不影响其他。</p>
+        </article>
+
+        <article class="slide s3">
+          <p class="kicker">逐字歌词</p>
+          <p class="big">逐字</p>
+          <p class="lead">QRC / YRC / KRC / TTML / 增强 LRC 的逐词时间轴，正在唱的词内部自左向右连续扫光，暂停就停在那一刻。</p>
+        </article>
+
+        <article class="slide s4">
+          <p class="kicker">播放链路</p>
+          <p class="big">蓝牙</p>
+          <p class="lead">自研 C++ jsapi：48 kHz 蓝牙 A2DP 输出、0.5x–2x 倍速、拖动进度跳转、蓝牙断开自动暂停。</p>
+        </article>
+
+        <ol class="story-dots" aria-hidden="true">
+          <li class="on"></li><li></li><li></li><li></li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ================= 宣言 ================= -->
+    <section class="manifesto" aria-label="简介">
+      <div class="story-stage">
+        <p class="words" id="manifesto">
+          <b><span class="ch">本</span><span class="ch">地</span><span class="ch">曲</span><span class="ch">库</span></b><span class="ch">，</span><b><span class="ch">离</span><span class="ch">线</span><span class="ch">播</span><span class="ch">放</span></b><span class="ch">。</span><b><span class="ch">在</span><span class="ch">线</span><span class="ch">音</span><span class="ch">源</span></b><span class="ch">，</span><b><span class="ch">按</span><span class="ch">需</span><span class="ch">下</span><span class="ch">载</span></b><span class="ch">。</span><b><span class="ch">逐</span><span class="ch">字</span><span class="ch">歌</span><span class="ch">词</span></b><span class="ch">，</span><span class="ch">跟</span><span class="ch">着</span><span class="ch">演</span><span class="ch">唱</span><span class="ch">流</span><span class="ch">动</span><span class="ch">。</span>
+        </p>
+      </div>
+    </section>
+
+    <!-- ================= 跑马灯 ================= -->
+    <section class="marquee" aria-hidden="true">
+      <div class="marquee-row" data-speed="-0.35">
+        <span>完全免费 · 曲库扫描 · 逐字歌词 · 蓝牙输出 · 倍速播放 ·&nbsp;</span><span>完全免费 · 曲库扫描 · 逐字歌词 · 蓝牙输出 · 倍速播放 ·&nbsp;</span>
+      </div>
+      <div class="marquee-row outline" data-speed="0.35">
+        <span>PenMusic · 词典笔 · 离线可用 · v1.8.0 ·&nbsp;</span><span>PenMusic · 词典笔 · 离线可用 · v1.8.0 ·&nbsp;</span>
+      </div>
+    </section>
+
+    <!-- ================= 截图 ================= -->
+    <section class="steps shots" id="shots" aria-label="界面截图">
+      <p class="eyebrow" data-reveal>界面截图</p>
+      <ol class="shots-grid">
+        <li class="step shot" data-reveal>
+          <a class="shot-link" href="screenshot/capture_20261005_170041.png" target="_blank" rel="noopener">
+            <img class="shot-img" src="screenshot/capture_20261005_170041.png" alt="播放页：封面、歌词与控制条" loading="lazy">
+          </a>
+          <h3>播放页 · 歌词</h3>
+          <p>封面、原文与翻译双行歌词、进度与倍速控制；正在唱的词在词内部连续扫光。</p>
+        </li>
+        <li class="step shot" data-reveal>
+          <a class="shot-link" href="screenshot/capture_20261005_170137.png" target="_blank" rel="noopener">
+            <img class="shot-img" src="screenshot/capture_20261005_170137.png" alt="在线音源搜索结果列表" loading="lazy">
+          </a>
+          <h3>在线搜索 · 多音源</h3>
+          <p>一个关键词并发问所有插件，结果按音源聚合；顶栏按钮组随时切到某一个音源。</p>
+        </li>
+        <li class="step shot" data-reveal>
+          <a class="shot-link" href="screenshot/capture_20261005_170058.png" target="_blank" rel="noopener">
+            <img class="shot-img" src="screenshot/capture_20261005_170058.png" alt="MusicFree 音源插件卡片" loading="lazy">
+          </a>
+          <h3>音源插件</h3>
+          <p>插件卡上能看到版本、接口数与启用状态，可停用、导入歌单或删除。</p>
+        </li>
+        <li class="step shot" data-reveal>
+          <a class="shot-link" href="screenshot/capture_20261005_170150.png" target="_blank" rel="noopener">
+            <img class="shot-img" src="screenshot/capture_20261005_170150.png" alt="批量下载的选择模式" loading="lazy">
+          </a>
+          <h3>批量下载</h3>
+          <p>点一次下载按钮进选择模式，勾完再点一次开始批量下载，顺带保存同名歌词。</p>
+        </li>
+        <li class="step shot" data-reveal>
+          <a class="shot-link" href="screenshot/capture_20261005_165824.png" target="_blank" rel="noopener">
+            <img class="shot-img" src="screenshot/capture_20261005_165824.png" alt="设置页的曲库分组" loading="lazy">
+          </a>
+          <h3>设置 · 曲库</h3>
+          <p>排序方式、扫描目录、单次加载数目与重新扫描，都在一屏里点完即时生效。</p>
+        </li>
+        <li class="step shot" data-reveal>
+          <a class="shot-link" href="screenshot/capture_20261005_165831.png" target="_blank" rel="noopener">
+            <img class="shot-img" src="screenshot/capture_20261005_165831.png" alt="设置页的偏好分组" loading="lazy">
+          </a>
+          <h3>设置 · 偏好</h3>
+          <p>歌词翻译、卡拉OK 歌词、自动保存、蓝牙断开自动暂停、排除 .amr 文件，一个开关一件事。</p>
+        </li>
+        <li class="step shot" data-reveal>
+          <a class="shot-link" href="screenshot/capture_20261005_165838.png" target="_blank" rel="noopener">
+            <img class="shot-img" src="screenshot/capture_20261005_165838.png" alt="设置页的实验室分组" loading="lazy">
+          </a>
+          <h3>设置 · 实验室</h3>
+          <p>实验性功能集中在这里：视频模式、MusicFree 在线音源；出问题就一键关掉。</p>
+        </li>
+        <li class="step shot" data-reveal>
+          <a class="shot-link" href="screenshot/capture_20261005_165846.png" target="_blank" rel="noopener">
+            <img class="shot-img" src="screenshot/capture_20261005_165846.png" alt="诊断与关于信息" loading="lazy">
+          </a>
+          <h3>诊断 / 关于</h3>
+          <p>分辨率、应用 ID、工作目录与实际生效的布局基准，排查问题先看这一页。</p>
+        </li>
+      </ol>
+      <p class="shot-note">截图来自真机（800 × 254，词典笔横屏 640 × 260 设计稿）。点图可看原图。</p>
+    </section>
+
+    <!-- ================= 三步 ================= -->
+    <section class="steps" aria-label="上手流程">
+      <p class="eyebrow" data-reveal>三步上手</p>
+      <ol>
+        <li class="step" data-reveal>
+          <span class="no">01</span>
+          <h3>装进词典笔</h3>
+          <p>下载 .amr 安装包放进应用目录；覆盖安装不会清掉已有设置与歌单。</p>
+        </li>
+        <li class="step" data-reveal>
+          <span class="no">02</span>
+          <h3>放音乐进去</h3>
+          <p>把音乐拷进 /userdisk/Music（目录可在设置里改），同名的 .lrc 歌词与封面图会被自动认出来。</p>
+        </li>
+        <li class="step" data-reveal>
+          <span class="no">03</span>
+          <h3>开始听</h3>
+          <p>首页点歌即放；偏好里打开歌词翻译与卡拉OK 歌词，实验室里打开在线音源与视频模式。</p>
+        </li>
+      </ol>
+    </section>
+
+    <!-- ================= 下载 ================= -->
+    <div class="buy" id="download">
+      <div class="buy-head" data-reveal>
+        <p class="eyebrow">完全免费</p>
+        <h2 class="display">免费装上<em>PenMusic</em>，让词典笔唱歌</h2>
+      </div>
+
+      <section class="purchase-form" data-reveal>
+        <h2>下载安装包</h2>
+        <!-- 部署提示：包放在站点根目录时，把下面的 data-download 改成 8001749598192572.1_8_0.amr -->
+        <form method="get" novalidate data-download="ui/8001749598192572.1_8_0.amr">
+          <p class="muted">
+            当前版本 <b>1.8.0</b> · 单文件 .amr · 应用 ID 8001749598192572 · 适配 HaaS UI 词典笔。<br>
+            完全免费：没有内购、没有会员、没有订阅，装完即用，以后升级也不收费。<br>
+            安装包与源码都在仓库里；官网地址 studio.furina1314.top。
+          </p>
+          <button type="submit">下载 PenMusic 1.8.0</button>
+        </form>
+        <p class="muted">升级只替换程序本体，设置、歌单与已下载的音乐都会保留。</p>
+      </section>
+    </div>
+
+  </main>
+
+  <footer>
+    PenMusic · 词典笔上的离线音乐播放器 · 完全免费
+    <a href="https://studio.furina1314.top">studio.furina1314.top</a>
+    <a href="#shots">界面截图</a>
+  </footer>
+
+<script>
+(() => {
+  'use strict';
+
+  const $  = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+  /* ================= 极光光斑跟随指针 ================= */
+  const aurora = $('.aurora');
+
+  if (fine && !reduce && aurora) {
+    let px = 0, py = 0, frame = 0;
+
+    const paint = () => {
+      frame = 0;
+      aurora.style.setProperty('--gx', px + 'px');
+      aurora.style.setProperty('--gy', py + 'px');
+    };
+
+    addEventListener('pointermove', (e) => {
+      px = e.clientX;
+      py = e.clientY;
+      if (!frame) frame = requestAnimationFrame(paint);
+    }, { passive: true });
+  }
+
+  /* ================= 页头滚动阴影 ================= */
+  const header = $('header');
+  const onScrollHeader = () => header && header.classList.toggle('scrolled', scrollY > 6);
+  addEventListener('scroll', onScrollHeader, { passive: true });
+  onScrollHeader();
+
+  /* ================= 按钮波纹 ================= */
+  document.addEventListener('pointerdown', (e) => {
+    const btn = e.target instanceof Element ? e.target.closest('button, .button') : null;
+    if (!btn || btn.disabled || reduce) return;
+
+    const r = btn.getBoundingClientRect();
+    const size = Math.max(r.width, r.height);
+    const ripple = document.createElement('span');
+    ripple.className = 'ripple';
+    ripple.style.width = ripple.style.height = size + 'px';
+    ripple.style.left = e.clientX - r.left - size / 2 + 'px';
+    ripple.style.top = e.clientY - r.top - size / 2 + 'px';
+    btn.appendChild(ripple);
+    ripple.addEventListener('animationend', () => ripple.remove(), { once: true });
+  });
+
+  /* ================= 表单提交状态（本站没有后端：直接开始下载） ================= */
+  document.addEventListener('submit', (e) => {
+    const form = e.target;
+    if (!(form instanceof HTMLFormElement) || e.defaultPrevented) return;
+    e.preventDefault();
+    if (form.dataset.sent === '1') return;
+    form.dataset.sent = '1';
+
+    const btn = e.submitter || form.querySelector('button[type=submit], button:not([type])');
+    if (btn) btn.classList.add('is-loading');
+
+    const href = form.dataset.download;
+    if (href) {
+      const a = document.createElement('a');
+      a.href = href;
+      a.download = '';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+
+    setTimeout(() => {
+      form.dataset.sent = '';
+      if (btn) btn.classList.remove('is-loading');
+    }, 15000);
+  });
+
+  addEventListener('pageshow', (e) => {
+    if (!e.persisted) return;
+    $$('form[data-sent]').forEach(f => { f.dataset.sent = ''; });
+    $$('button.is-loading').forEach(b => b.classList.remove('is-loading'));
+  });
+
+  /* ================= 滚动揭示 ================= */
+  const io = new IntersectionObserver((entries) => {
+    for (const en of entries) {
+      if (en.isIntersecting) {
+        en.target.classList.add('in');
+        io.unobserve(en.target);
+      }
+    }
+  }, { threshold: .15, rootMargin: '0px 0px -8% 0px' });
+
+  $$('[data-reveal]').forEach(el => io.observe(el));
+
+  /* ================= 故事滚动区（钉住 + 幻灯片切换） ================= */
+  const story = $('.story');
+  const slides = $$('.slide');
+  const dots = $$('.story-dots li');
+
+  // 幻灯片"入场前"的初始状态
+  const slideStates = [
+    { y: 0,   scale: 1,   blur: 0 },
+    { y: 255, scale: .55, blur: 16 },
+    { y: 425, scale: .25, blur: 16 },
+    { y: 595, scale: .05, blur: 16 },
+  ];
+
+  function setSlideState(el, state) {
+    if (!el) return;
+    el.style.opacity = state.opacity;
+    el.style.transform = `translate3d(0, ${state.y}px, 0) scale(${state.scale})`;
+    el.style.filter = state.blur ? `blur(${state.blur}px)` : 'none';
+  }
+
+  // 初始化
+  slides.forEach((el, i) => {
+    const s = slideStates[i] || slideStates[slideStates.length - 1];
+    setSlideState(el, { opacity: i === 0 ? 1 : 0, y: s.y, scale: s.scale, blur: s.blur });
+  });
+
+  function updateStory() {
+    if (!story || slides.length < 2) return;
+
+    const total = story.offsetHeight - innerHeight;
+    if (total <= 0) return;
+
+    const progress = clamp(-story.getBoundingClientRect().top / total, 0, 1);
+    const seg = 1 / slides.length;
+    const idx = Math.min(Math.floor(progress / seg), slides.length - 1);
+    const nextIdx = Math.min(idx + 1, slides.length - 1);
+
+    dots.forEach((d, i) => d.classList.toggle('on', i === idx));
+
+    // 最后一张：完全展示
+    if (idx === nextIdx) {
+      setSlideState(slides[idx], { opacity: 1, y: 0, scale: 1, blur: 0 });
+      return;
+    }
+
+    const t = clamp((progress - idx * seg) / seg, 0, 1);
+
+    // 当前页：向上飘出
+    setSlideState(slides[idx], {
+      opacity: 1 - t,
+      y: -t * 120,
+      scale: 1 + t * 0.15,
+      blur: t * 10,
+    });
+
+    // 下一页：从下方弹入（easeInOutQuad）
+    const eased = t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    const to = slideStates[nextIdx] || slideStates[slideStates.length - 1];
+    setSlideState(slides[nextIdx], {
+      opacity: eased,
+      y: to.y * (1 - eased),
+      scale: to.scale + (1 - to.scale) * eased,
+      blur: to.blur * (1 - eased),
+    });
+  }
+
+  /* ================= 宣言文字逐字点亮 ================= */
+  const manifesto = $('#manifesto');
+  const manifestoSection = $('.manifesto');
+  const chars = manifesto ? $$('.ch', manifesto) : [];
+
+  function updateManifesto() {
+    if (!manifesto || !manifestoSection || !chars.length) return;
+
+    // 以 section 的高度和位置计算进度（sticky 父级恒为 100vh，进度会恒为 0）
+    const h = manifestoSection.offsetHeight;
+    if (h <= innerHeight) return;
+
+    const rect = manifestoSection.getBoundingClientRect();
+    const progress = clamp((innerHeight - rect.top) / h, 0, 1);
+    const litCount = Math.round(progress * chars.length);
+
+    chars.forEach((ch, i) => {
+      ch.classList.toggle('lit', i < litCount);
+    });
+  }
+
+  /* ================= Hero 视差淡出 ================= */
+  const heroStage = $('.hero-stage');
+
+  function updateHero() {
+    if (!heroStage || reduce) return;
+    const y = scrollY;
+    const h = innerHeight;
+    if (y < h * 1.2) {
+      heroStage.style.transform = `translate3d(0, ${y * 0.18}px, 0)`;
+      heroStage.style.opacity = String(clamp(1 - y / (h * 0.78), 0, 1));
+    }
+  }
+
+  /* ================= 统一 rAF 更新 ================= */
+  let ticking = false;
+
+  function onScroll() {
+    ticking = false;
+    updateHero();
+    updateStory();
+    updateManifesto();
+  }
+
+  addEventListener('scroll', () => {
+    if (!ticking) {
+      ticking = true;
+      requestAnimationFrame(onScroll);
+    }
+  }, { passive: true });
+
+  addEventListener('resize', onScroll, { passive: true });
+
+  // 初始调用
+  onScroll();
+
+  /* ================= 卡片轻微倾斜 ================= */
+  if (fine && !reduce) {
+    const tiltSelector = '.step, .purchase-form';
+
+    $$(tiltSelector).forEach(el => {
+      el.addEventListener('pointermove', (e) => {
+        const r = el.getBoundingClientRect();
+        const x = e.clientX - r.left;
+        const y = e.clientY - r.top;
+        const rx = ((y / r.height) - .5) * -6;
+        const ry = ((x / r.width) - .5) * 6;
+        el.style.transform = `perspective(900px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) translateY(-4px)`;
+      });
+
+      el.addEventListener('pointerleave', () => {
+        el.style.transform = '';
+      });
+    });
+  }
+
+})();
+</script>
+</body>
+</html>
