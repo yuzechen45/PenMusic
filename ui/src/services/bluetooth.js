@@ -658,6 +658,23 @@ export async function speakerDevice() {
   return speakerCache
 }
 
+/** Resolve the same output policy for GStreamer, which bypasses the music engine. */
+export async function videoAudioDevice() {
+  // Release the PCM held by music before testing or opening it for video.
+  if (player.getState().isPlaying) await player.pause()
+  const settings = await loadSettings()
+  const res = await detect()
+  if (!res.connected) return ''
+  if (settings.manualBluetooth === true && (state.answer !== 'bt' || state.answerMac !== res.mac)) {
+    return speakerDevice()
+  }
+  if (state.mac === res.mac && BT_NAME_RE.test(state.applied)) return state.applied
+  await ensureBluealsa()
+  const mac = await resolveBluetoothMac(res.mac)
+  const route = await pickWorkingBluetoothDevice(mac, settings.btProfile)
+  return route.device || ''
+}
+
 /* ------------------------------------------------------------------ */
 /* 应用                                                                */
 /* ------------------------------------------------------------------ */

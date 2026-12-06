@@ -29,7 +29,8 @@
               :active="row.active"
               :distance="row.distance"
               :running="row.key === activeIndex && !!playing"
-              :enabled="karaokeEnabled"
+              :enabled="karaokeEnabled || wordLiftEnabled"
+              :word-lift="wordLiftEnabled"
               :position="position"
               :rate="rate"
               :fs-main="fsMainVh"
@@ -622,6 +623,7 @@ export default {
     playing: { type: Boolean, default: false },
     rate: { type: Number, default: 1 },
     karaokeEnabled: { type: Boolean, default: false },
+    wordLiftEnabled: { type: Boolean, default: false },
     /**
      * 字号倍率（设置页的「歌词字体大小」）：
      * 同时作用于当前行与邻行，所以「当前行更大」这个关系与折行估算都不会乱。
@@ -823,8 +825,9 @@ export default {
         if (transRows > 0) height += gap + transRows * transLh
 
         const distance = Math.abs(i - layoutActive)
-        // 开关关闭完全走整句；开启后渲染结构不随 distance 改变，换句不重建文本。
-        const pieces = this.karaokeEnabled === true ? this.piecesFor(line, i, distance) : null
+        // 抬升模式仅把当前行拆成字，邻行和译文保持普通文本。
+        const animate = this.wordLiftEnabled === true ? isActive : this.karaokeEnabled === true
+        const pieces = animate ? this.piecesFor(line, i, distance) : null
 
         out.push({
           key: i,

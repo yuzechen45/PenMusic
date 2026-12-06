@@ -78,6 +78,8 @@ void JSVideoBridge::play(JQAsyncInfo &info)
         options.controls = argInt(info, 10, 1) != 0;
         /* 第 12 个参数：显示后端 0 自动 / 1 贴宿主表面 / 2 KMS 平面 / 3 独立窗口 */
         options.sinkMode = argInt(info, 11, 0);
+        options.audioDevice = argString(info, 12, "");
+        options.alignmentY = argInt(info, 13, 0);
 
         VideoStatus status;
         const bool ok = Bridge.play(options, &status);
@@ -135,6 +137,16 @@ void JSVideoBridge::setView(JQAsyncInfo &info)
     const int w = argInt(info, 2, 800);
     const int h = argInt(info, 3, 254);
     info.post(Bridge.setView(x, y, w, h));
+}
+
+void JSVideoBridge::setViewport(JQAsyncInfo &info)
+{
+    info.post(Bridge.setViewport(argNumber(info, 0, 1), argNumber(info, 1, 0), argNumber(info, 2, 0)));
+}
+
+void JSVideoBridge::setAlignment(JQAsyncInfo &info)
+{
+    info.post(Bridge.setAlignment(argInt(info, 0, 0)));
 }
 
 void JSVideoBridge::getStatus(JQAsyncInfo &info)
@@ -215,6 +227,8 @@ JSValue createVideoBridge(JQModuleEnv *env)
     tpl->SetProtoMethodPromise("seek", &JSVideoBridge::seek);
     tpl->SetProtoMethodPromise("setRate", &JSVideoBridge::setRate);
     tpl->SetProtoMethodPromise("setView", &JSVideoBridge::setView);
+    tpl->SetProtoMethodPromise("setViewport", &JSVideoBridge::setViewport);
+    tpl->SetProtoMethodPromise("setAlignment", &JSVideoBridge::setAlignment);
     tpl->SetProtoMethodPromise("setControls", &JSVideoBridge::setControls);
     tpl->SetProtoMethodPromise("getInfo", &JSVideoBridge::getInfo);
     tpl->SetProtoMethodPromise("getStatus", &JSVideoBridge::getStatus);

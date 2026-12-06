@@ -106,7 +106,10 @@
           <setting-card item="歌词显示翻译" desc="有译文时同时显示原文和翻译" action :arrow="false" @click="toggleTranslation">
             <toggle :checked="draft.showTranslation"></toggle>
           </setting-card>
-          <setting-card item="启用卡拉ok歌词" :desc="karaokeHint" action :arrow="false" @click="toggleKaraoke">
+          <setting-card item="启用新版逐字歌词" desc="唱到的字依次亮起、轻轻上浮" action :arrow="false" @click="toggleWordLift">
+            <toggle :checked="draft.wordLiftEnabled"></toggle>
+          </setting-card>
+          <setting-card item="启用卡拉ok歌词" :desc="karaokeHint" action :disabled="draft.wordLiftEnabled" :arrow="false" @click="toggleKaraoke">
             <toggle :checked="draft.karaokeEnabled"></toggle>
           </setting-card>
           <setting-card item="歌词字体大小" :value="lyricLabel" action @click="openSheet('lyric')"></setting-card>
@@ -151,7 +154,12 @@
 
         <div v-if="view === 'about'">
           <setting-card item="版本与关于" desc="PenMusic · 离线优先的词典笔音乐播放器" :value="appVersion || '当前版本'" action @click="openAbout"></setting-card>
+          <setting-card item="开源与鸣谢" action @click="openView('credits')"></setting-card>
           <setting-card item="设备诊断" desc="查看屏幕、原生模块与音频输出" action @click="openDiag"></setting-card>
+        </div>
+
+        <div v-if="view === 'credits'">
+          <setting-card v-for="project in credits" :key="project.url" :item="project.name" :desc="project.url"></setting-card>
         </div>
       </div>
 
@@ -257,6 +265,13 @@ import {
   formatSize, normalizeStoreUrl
 } from '../../services/pluginStore.js'
 
+const VIDEO_SINK_NAMES = ['自动', '贴进界面', 'KMS 平面', '独立窗口', '固件视频组件']
+const OPEN_SOURCE_CREDITS = [
+  { name: 'NetEaseMusic', url: 'https://github.com/jwbb903/NetEaseMusic' },
+  { name: 'miniapp-template', url: 'https://github.com/penosext/miniapp-template' },
+  { name: '本项目地址', url: 'https://github.com/yuzechen45/PenMusic' }
+]
+
 const ICONS = {
   back: require('../../assets/back.png'),
   /* 磁贴图标：自己画的六个白色字形（由 .tools_tmp/gen-glyphs.js 生成） */
@@ -290,9 +305,9 @@ export default {
     return {
       backIcon: ICONS.back,
       /** 已落盘的设置（字面量必须与 library.js 的 DEFAULT_SETTINGS 一致） */
-      saved: { sortMode: 'name_asc', dirs: [], showTranslation: true, karaokeEnabled: false, lyricScale: 1, lyricTransScale: 1, autoSave: true, pauseOnBluetoothLost: true, manualBluetooth: false, excludeAmr: true, pageSize: 15, labs: false, videoMode: false, nativeVideo: true, videoSink: 0, musicfree: false, coverRotate: false, barGlowOff: false, btProfile: 'auto', pluginStoreUrl: 'https://musicfree.furina1314.top' },
+      saved: { sortMode: 'name_asc', dirs: [], showTranslation: true, karaokeEnabled: false, wordLiftEnabled: false, lyricScale: 1, lyricTransScale: 1, autoSave: true, pauseOnBluetoothLost: true, manualBluetooth: false, excludeAmr: true, pageSize: 15, labs: false, videoMode: false, nativeVideo: true, videoSink: 0, musicfree: false, coverRotate: false, barGlowOff: false, btProfile: 'auto', pluginStoreUrl: 'https://musicfree.furina1314.top' },
       /** 编辑中的草稿（自动保存关闭时才有差别） */
-      draft: { sortMode: 'name_asc', dirs: [], showTranslation: true, karaokeEnabled: false, lyricScale: 1, lyricTransScale: 1, autoSave: true, pauseOnBluetoothLost: true, manualBluetooth: false, excludeAmr: true, pageSize: 15, labs: false, videoMode: false, nativeVideo: true, videoSink: 0, musicfree: false, coverRotate: false, barGlowOff: false, btProfile: 'auto', pluginStoreUrl: 'https://musicfree.furina1314.top' },
+      draft: { sortMode: 'name_asc', dirs: [], showTranslation: true, karaokeEnabled: false, wordLiftEnabled: false, lyricScale: 1, lyricTransScale: 1, autoSave: true, pauseOnBluetoothLost: true, manualBluetooth: false, excludeAmr: true, pageSize: 15, labs: false, videoMode: false, nativeVideo: true, videoSink: 0, musicfree: false, coverRotate: false, barGlowOff: false, btProfile: 'auto', pluginStoreUrl: 'https://musicfree.furina1314.top' },
       /** 蓝牙输出的实时状态（services/bluetooth.js 广播过来，只用于文案） */
       bt: { ok: false, connected: false, name: '', mac: '', mode: 'auto', applied: '', reason: '', note: '' },
       appVersion: '',
@@ -324,6 +339,9 @@ export default {
     }
   },
   computed: {
+    credits() {
+      return OPEN_SOURCE_CREDITS
+    },
     tiles() {
       return [
         { key: 'bluetooth', label: '蓝牙', icon: ICONS.glyphBt, subtitle: this.bluetoothStatus },
@@ -386,6 +404,7 @@ export default {
         prefs: '偏好设置',
         labs: '实验室',
         about: '关于',
+        credits: '开源与鸣谢',
         store: '音源商店'
       }
       return map[this.view] || '设置'
@@ -432,6 +451,7 @@ export default {
       if (a.sortMode !== b.sortMode) return true
       if (a.showTranslation !== b.showTranslation) return true
       if ((a.karaokeEnabled === true) !== (b.karaokeEnabled === true)) return true
+      if ((a.wordLiftEnabled === true) !== (b.wordLiftEnabled === true)) return true
       if (normalizeLyricScale(a.lyricScale) !== normalizeLyricScale(b.lyricScale)) return true
       if (normalizeLyricScale(a.lyricTransScale) !== normalizeLyricScale(b.lyricTransScale)) return true
       if (a.pauseOnBluetoothLost !== b.pauseOnBluetoothLost) return true
@@ -458,6 +478,7 @@ export default {
       return this.draft.autoSave ? '改动会即时保存。' : '改动暂存在本页，点底部「保存设置」才会写入。'
     },
     karaokeHint() {
+      if (this.draft.wordLiftEnabled) return '当前使用新版。关闭新版后恢复此设置。'
       return this.draft.karaokeEnabled === true
         ? '逐字高亮；普通歌词按句时长估算每个字的进度。'
         : '关（默认）。开启后按播放进度逐字高亮。'
@@ -479,16 +500,16 @@ export default {
      * 报错就能精确到「第几项不行」，而不是一句「没画面」。
      */
     videoSinkLabel() {
-      const list = ['自动', '贴进界面', 'KMS 平面', '独立窗口']
       const n = Math.round(Number(this.draft.videoSink))
-      return list[n >= 0 && n < list.length ? n : 0]
+      return VIDEO_SINK_NAMES[n] || VIDEO_SINK_NAMES[0]
     },
     videoSinkHint() {
       const n = Math.round(Number(this.draft.videoSink)) || 0
       if (n === 1) return '贴入应用画面，需要宿主提供 Wayland 接口；失败时提示原因。'
       if (n === 2) return '使用硬件视频平面，需要 kmssink。'
       if (n === 3) return '另开系统窗口，适合排查解码问题。'
-      return '先试贴入应用，再试 KMS；失败时不另开窗口。'
+      if (n === 4) return '在页内使用固件的视频组件播放本地文件。'
+      return '使用宿主表面或 KMS 平面。原生起播失败时尝试固件视频组件。'
     },
     musicfreeHint() {
       return this.draft.musicfree ? '装入音源插件后可在线搜歌，不需要开启实验室。' : '当前使用本地曲库，开启后切换到在线音源。'
@@ -544,6 +565,7 @@ export default {
       dirs: (settings.dirs || []).slice(),
       showTranslation: settings.showTranslation !== false,
       karaokeEnabled: settings.karaokeEnabled === true,
+      wordLiftEnabled: settings.wordLiftEnabled === true,
       lyricScale: normalizeLyricScale(settings.lyricScale),
       lyricTransScale: normalizeLyricScale(settings.lyricTransScale),
       autoSave: settings.autoSave !== false,
@@ -566,6 +588,7 @@ export default {
       dirs: this.saved.dirs.slice(),
       showTranslation: this.saved.showTranslation,
       karaokeEnabled: this.saved.karaokeEnabled,
+      wordLiftEnabled: this.saved.wordLiftEnabled,
       lyricScale: this.saved.lyricScale,
       lyricTransScale: this.saved.lyricTransScale,
       autoSave: this.saved.autoSave,
@@ -753,10 +776,9 @@ export default {
      */
     async cycleVideoSink() {
       const cur = Math.round(Number(this.draft.videoSink)) || 0
-      const next = (cur + 1) % 4
+      const next = (cur + 1) % VIDEO_SINK_NAMES.length
       this.draft.videoSink = next
-      const names = ['自动', '贴进界面', 'KMS 平面', '独立窗口']
-      await this.afterChange('视频画面：' + names[next])
+      await this.afterChange('视频画面：' + VIDEO_SINK_NAMES[next])
     },
 
     /**
@@ -793,6 +815,11 @@ export default {
     async toggleKaraoke() {
       this.draft.karaokeEnabled = !this.draft.karaokeEnabled
       await this.afterChange(this.draft.karaokeEnabled ? '卡拉ok歌词：开启' : '卡拉ok歌词：关闭')
+    },
+
+    async toggleWordLift() {
+      this.draft.wordLiftEnabled = !this.draft.wordLiftEnabled
+      await this.afterChange(this.draft.wordLiftEnabled ? '新版逐字歌词已开启' : '新版逐字歌词已关闭')
     },
 
     async toggleTranslation() {
@@ -882,6 +909,7 @@ export default {
         dirs: this.draft.dirs.slice(),
         showTranslation: this.draft.showTranslation,
         karaokeEnabled: this.draft.karaokeEnabled === true,
+        wordLiftEnabled: this.draft.wordLiftEnabled === true,
         lyricScale: normalizeLyricScale(this.draft.lyricScale),
         lyricTransScale: normalizeLyricScale(this.draft.lyricTransScale),
         autoSave: this.draft.autoSave,
@@ -905,6 +933,7 @@ export default {
         dirs: (settings.dirs || []).slice(),
         showTranslation: settings.showTranslation !== false,
         karaokeEnabled: settings.karaokeEnabled === true,
+        wordLiftEnabled: settings.wordLiftEnabled === true,
         lyricScale: normalizeLyricScale(settings.lyricScale),
         lyricTransScale: normalizeLyricScale(settings.lyricTransScale),
         autoSave: settings.autoSave !== false,
@@ -970,6 +999,7 @@ export default {
       if (this.builtinKeyboard) return this.onBuiltinCancel()
       if (this.sheet) return this.closeSheet()
       if (this.view === 'store') return this.openView('musicfree')
+      if (this.view === 'credits') return this.openView('about')
       if (this.view !== 'main') return this.openView('main')
       this.goHome()
     },

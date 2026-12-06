@@ -153,6 +153,20 @@ async function main() {
     for (const name of ['sort', 'dir', 'page', 'lyric', 'trans']) assert.ok(template.includes(`v-if="sheet === '${name}'"`))
     strings(template, ['<bluetooth-prompt>', '<builtin-keyboard', 'v-if="needsSave"', '@click="onSaveClick()"'])
   })
+  await test('开源与鸣谢显示三个指定仓库，返回关于', () => {
+    const state = model()
+    strings(group('about'), ['item="开源与鸣谢"', "openView('credits')"])
+    strings(group('credits'), ['v-for="project in credits"', ':desc="project.url"'])
+    state.openView('credits')
+    assert.equal(state.crumb, '开源与鸣谢')
+    assert.deepEqual(Array.from(state.credits, project => [project.name, project.url]), [
+      ['NetEaseMusic', 'https://github.com/jwbb903/NetEaseMusic'],
+      ['miniapp-template', 'https://github.com/penosext/miniapp-template'],
+      ['本项目地址', 'https://github.com/yuzechen45/PenMusic']
+    ])
+    state.onBack()
+    assert.equal(state.view, 'about')
+  })
   await test('返回先关弹层，再按商店、MusicFree、主页的层级退出', () => {
     const state = model()
     let exits = 0

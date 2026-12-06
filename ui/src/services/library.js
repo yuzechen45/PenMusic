@@ -62,6 +62,7 @@ const DEFAULT_SETTINGS = {
   showTranslation: true,
   /** 仅用户明确开启才拆字高亮；旧设置升级后保持普通歌词。 */
   karaokeEnabled: false,
+  wordLiftEnabled: false,
   /**
    * 歌词字号倍率（1 = 设计稿字号）。
    *
@@ -160,6 +161,7 @@ const DEFAULT_SETTINGS = {
    * 现场就能把四态各试一遍，反馈也变成「第几项不行」而不是「没画面」。
    */
   videoSink: 0,
+  videoAlignmentY: 0,
   /**
    * MusicFree 音源模式（默认关，且要先开实验室）。
    *

@@ -75,6 +75,8 @@ public:
 
     /** setView(x, y, w, h) -> Boolean */
     void setView(JQAsyncInfo &info);
+    void setViewport(JQAsyncInfo &info);
+    void setAlignment(JQAsyncInfo &info);
 
     /**
      * setControls("1" | "0") -> Boolean

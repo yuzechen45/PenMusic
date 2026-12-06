@@ -87,3 +87,32 @@ export function touchX(event) {
 export function touchY(event) {
   return touchAxis(event, 'y')
 }
+
+// Multitouch must use the same point for both axes and preserve both contacts.
+export function touchPoints(event, remainingOnly = false) {
+  if (!event) return []
+  for (const payload of [event, event.data, event.detail]) {
+    if (!payload) continue
+    const list = payload.touches || payload.targetTouches
+    if (list != null) return readPoints(list)
+  }
+  if (remainingOnly) return []
+  for (const payload of [event, event.data, event.detail]) {
+    if (!payload) continue
+    const points = readPoints(payload.changedTouches || payload)
+    if (points.length) return points
+  }
+  return []
+}
+
+function readPoints(list) {
+  const result = []
+  const points = typeof list.length === 'number' ? list : [list]
+  for (let i = 0; i < points.length && result.length < 2; i++) {
+    const point = points[i]
+    const x = fromTouch(point, 'x')
+    const y = fromTouch(point, 'y')
+    if (isFinite(x) && isFinite(y)) result.push({ x, y, id: point.identifier })
+  }
+  return result
+}

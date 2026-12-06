@@ -105,6 +105,8 @@ struct VideoOptions
      * 明确的选择 + 明确的一句话结论，比「聪明」的自动降级更容易定位。
      */
     int sinkMode = 0;
+    std::string audioDevice;
+    int alignmentY = 0;
 };
 
 /** 一次状态快照 */
@@ -176,6 +178,8 @@ public:
     bool seek(double seconds);
     bool setRate(double rate);
     bool setView(int x, int y, int w, int h);
+    bool setViewport(double zoom, double x, double y);
+    bool setAlignment(int y);
 
     /** 轻量快照（位置/时长要现查，别的都是缓存） */
     VideoStatus status();
@@ -247,12 +251,14 @@ private:
     /** 变速——调用方必须已持锁（`setRate()` 是它的加锁外壳） */
     bool setRateLocked(double rate);
     std::string buildPipeline(const std::string &path, int variant,
-                              const VideoOptions &options, const std::string &sink);
+                              const std::string &sink, const std::string &audioSink);
     /** 把宿主的 wl_display / wl_surface 接到 sink 上（返回是否接成功） */
     bool attachHostSurface(void *sink, const VideoOptions &options);
 
     /** 落地一个渲染矩形（窗口尺寸 + 子表面位置），调用方必须已持锁 */
     bool applyRectLocked(int x, int y, int w, int h);
+    bool applyViewportLocked();
+    void configureOutputLocked();
     /** 起 / 停取样线程。**不要在持锁时调用**（join 会和线程抢同一把锁） */
     void startTicker();
     void stopTicker();
@@ -275,6 +281,27 @@ private:
     std::string error_;
     int videoW_ = 0;
     int videoH_ = 0;
+    double zoom_ = 1;
+    double panX_ = 0;
+    double panY_ = 0;
+    int displayRotation_ = 0;
+    int displayX_ = 0;
+    int displayY_ = 0;
+    int displayW_ = 0;
+    int displayH_ = 0;
+    int alignmentY_ = 0;
+    int screenDirection_ = 0;
+    int screenOffsetX_ = -1;
+    int screenOffsetY_ = -1;
+    bool cropAvailable_ = false;
+    bool panelFlipAvailable_ = false;
+    bool panelScalerAvailable_ = false;
+    int outputBufferW_ = 0;
+    int outputBufferH_ = 0;
+    int cropLeft_ = 0;
+    int cropRight_ = 0;
+    int cropTop_ = 0;
+    int cropBottom_ = 0;
     /** 上一次「贴到宿主表面」这件小事的结果（诊断用，不影响播放） */
     std::string hostNote_;
     VideoOptions last_;

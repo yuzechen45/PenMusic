@@ -56,6 +56,12 @@ export const SCREEN_H = LAYOUT.source === 'env' ? LAYOUT.height : 254
 
 /** 控制栏唤出时把画面收缩到的高度（剩余那一截留给 UI 画控制条） */
 export const RECT_FULL = { rectX: 0, rectY: 0, rectW: SCREEN_W, rectH: SCREEN_H }
+export const RECT_WITH_REOPEN = {
+  rectX: 0,
+  rectY: 0,
+  rectW: SCREEN_W,
+  rectH: SCREEN_H - Math.round(SCREEN_H * 0.1)
+}
 export const RECT_WITHBAR = {
   rectX: 0,
   rectY: 0,
@@ -141,13 +147,13 @@ async function api() {
    * `custom` 是早就验证过能加载的路，不会再出那种事。
    */
   const ns = await loadNative('custom')
-  const root = (ns && (ns.default || ns)) || null
-  const mod = root && (root.VideoBridge || (root.default && root.default.VideoBridge))
+  const root = ns && ns.default
+  const mod = ns && (ns.VideoBridge || (root && root.VideoBridge))
   if (mod && typeof mod.play === 'function') {
     modState = mod
     return mod
   }
-  if (root) {
+  if (ns) {
     modError = '本机 libjsapi_baigei.so 里没有 VideoBridge（旧版原生库）'
     console.log('[videoNative] custom 存在但没有 VideoBridge，视为不可用')
   }
@@ -259,12 +265,14 @@ export async function play(options) {
       String(Math.round(num(opt.volume, 70))),
       opt.hostSurface ? '1' : '0',
       opt.controls === false ? '0' : '1',
-      String(sinkMode)
+      String(sinkMode),
+      String(opt.audioDevice || ''),
+      String(Math.round(num(opt.alignmentY, 0)))
     ]
     /* 宿主把方法挂在原型上，`.apply` 偶发不认 —— 显式写一次最稳 */
     const result = await mod.play(
       args[0], args[1], args[2], args[3], args[4], args[5],
-      args[6], args[7], args[8], args[9], args[10], args[11]
+      args[6], args[7], args[8], args[9], args[10], args[11], args[12], args[13]
     )
     if (!result || typeof result !== 'object') return { ok: !!result }
     /* 时长口径统一毫秒：原生给 durationMs，老接口给 duration（秒）也认。 */
@@ -352,6 +360,8 @@ export const stop = () => simple('stop')
  * 这就是「播放页面不再卡钝」的那一半。
  */
 export const setControls = (visible) => simple('setControls', visible ? '1' : '0')
+export const setViewport = (view) => simple('setViewport', [String(view.zoom), String(view.x), String(view.y)])
+export const setAlignment = (y) => simple('setAlignment', String(y))
 
 /**
  * 一次问全「显示层现状 + 播放现状」。
@@ -516,6 +526,7 @@ export async function status() {
 export async function waitFirstFrame(options) {
   const opt = options || {}
   const read = typeof opt.read === 'function' ? opt.read : null
+  const cancelled = typeof opt.cancelled === 'function' ? opt.cancelled : () => false
   const timeoutMs = Math.max(800, num(opt.timeoutMs, 6000))
   const stepMs = Math.max(100, num(opt.stepMs, 400))
 
@@ -529,12 +540,14 @@ export async function waitFirstFrame(options) {
   while ((w <= 0 || h <= 0) && waited < timeoutMs) {
     await new Promise((resolve) => setTimeout(resolve, stepMs))
     waited += stepMs
+    if (cancelled()) break
     let st = null
     try {
       st = await read()
     } catch (err) {
       st = null
     }
+    if (st && st.error) return { ok: false, w: 0, h: 0, waited, error: st.error }
     const sw = num(st && st.videoW, 0)
     const sh = num(st && st.videoH, 0)
     if (sw > 0 && sh > 0) { w = sw; h = sh; break }
@@ -623,6 +636,7 @@ export function playUrlCandidates(url, extra) {
 
 export default {
   available,
+  lastError,
   play,
   pause,
   resume,
@@ -631,6 +645,12 @@ export default {
   setRate,
   setVolume,
   setView,
+  setControls,
+  setViewport,
+  setAlignment,
+  info,
+  on,
+  off,
   position,
   duration,
   status,
@@ -644,6 +664,7 @@ export default {
   SCREEN_W,
   SCREEN_H,
   RECT_FULL,
+  RECT_WITH_REOPEN,
   RECT_WITHBAR,
   SINK_MODES,
   normalizeSinkMode,

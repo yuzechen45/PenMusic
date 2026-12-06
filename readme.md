@@ -1,6 +1,6 @@
 # PenMusic —— 本地音乐播放器（miniapp）
 
-[下载 PenMusic 1.8.0 安装包](ui/8001749598192572.1_8_0.amr?raw=1) · [项目文档](ui/README.md)
+[下载 PenMusic 1.9.5 安装包](ui/8001749598192572.1_9_5.amr?raw=1) · [项目文档](ui/README.md)
 
 有道词典笔 miniapp，基于 HaaS UI / falcon-ui（Vue 2.6.12）构建的**本地音乐播放器**。
 

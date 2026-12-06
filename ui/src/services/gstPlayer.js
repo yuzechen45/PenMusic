@@ -124,11 +124,15 @@ export function buildPipelineArgs(path, options) {
   const variant = opt.variant || 'vendor'
   const file = shellQuote(path)
   const sinkArgs = buildSinkArgs(opt.size, opt.geometry)
+  const device = String(opt.audioDevice || '')
+  const pcm = device ? 'alsasink device=' + shellQuote(device) : 'autoaudiosink'
 
   if (variant === 'playbin') {
     /* playbin 自己找解码器；waylandsink 当视频 sink（几何参数在这里通常不认，
        所以只在明确支持时才带） */
-    return 'playbin uri=' + shellQuote(toFileUri(path)) +
+    const audio = device ? ' audio-sink=' + shellQuote('alsasink device="' +
+      device.replace(/["\\]/g, '\\$&') + '"') : ''
+    return 'playbin uri=' + shellQuote(toFileUri(path)) + audio +
       (sinkArgs ? ' video-sink="videoconvert ! waylandsink"' : '')
   }
 
@@ -136,7 +140,7 @@ export function buildPipelineArgs(path, options) {
     'd. ! queue ! h264parse ! mppvideodec ! videoconvert ! waylandsink' + sinkArgs
 
   if (variant === 'vendor-audio') {
-    return head + ' d. ! queue ! decodebin ! audioconvert ! audioresample ! autoaudiosink'
+    return head + ' d. ! queue ! decodebin ! audioconvert ! audioresample ! ' + pcm
   }
   return head
 }
@@ -291,14 +295,18 @@ export const gstPlayer = {
     const geometry = await ensureGeometry()
     const size = SIZES.filter((s) => s.value === state.size)[0] || SIZES[0]
 
-    const variants = opt.variant ? [opt.variant] : ['vendor', 'vendor-audio', 'playbin']
+    const variants = opt.variant ? [opt.variant] : ['vendor-audio', 'playbin', 'vendor']
+    const routes = opt.audioDevice ? [String(opt.audioDevice), ''] : ['']
     let lastLog = ''
-    for (let i = 0; i < variants.length; i++) {
-      const variant = variants[i]
+    for (let i = 0; i < routes.length * variants.length; i++) {
+      const variant = variants[i % variants.length]
+      const audioDevice = routes[Math.floor(i / variants.length)]
+      if (audioDevice && variant === 'vendor') continue
       const command = buildLaunchCommand(path, {
         variant: variant,
         size: size,
-        geometry: geometry
+        geometry: geometry,
+        audioDevice
       })
       const out = await run(command)
       if (out === null) return { ok: false, error: 'FileShell.exec 不可用' }

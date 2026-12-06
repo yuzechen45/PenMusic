@@ -767,6 +767,33 @@ test('library reads ordinary LRC as full-line lyrics without manufacturing word 
   check(parsed.lines.every(line => !line.words), 'ordinary LRC never becomes fake per-word karaoke')
 })
 
+test('new word lift persists independently, respects manual save and switches a live player', async () => {
+  for (const autoSave of [true, false]) {
+    const h = harness({ autoSave, karaokeEnabled: !autoSave })
+    const page = await h.mountPlayer(h.playerPage())
+    const settings = await h.mountSettings(h.settingsPage())
+    equal(page.wordLiftEnabled, false, 'older preference records default to off')
+    await settings.toggleWordLift()
+    equal(settings.draft.wordLiftEnabled, true, 'new switch enables the draft')
+    equal(page.wordLiftEnabled, autoSave, 'only a saved setting reaches the player')
+    if (!autoSave) {
+      equal(settings.dirty, true, 'only-new-switch change enables Save')
+      await settings.onSaveClick()
+    }
+    equal(page.wordLiftEnabled, true, 'new renderer is applied live')
+    const reopened = harness(h.records.get(h.lib.KEY_SETTINGS))
+    const restored = await reopened.mountSettings(reopened.settingsPage())
+    equal(restored.draft.wordLiftEnabled, true, 'preference survives reopen')
+    await settings.toggleWordLift()
+    if (!autoSave) await settings.onSaveClick()
+    equal(page.wordLiftEnabled, false, 'new renderer switches off live')
+    equal(page.karaokeEnabled, !autoSave, 'original mode preference survives both switches')
+    h.destroyPlayer(page)
+    h.destroySettings(settings)
+    reopened.destroySettings(restored)
+  }
+})
+
 test('supplemental template wiring uses the exact requested label, actual toggle and player prop', () => {
   const settingsSource = fs.readFileSync(path.join(SRC, SETTINGS_FILE), 'utf8')
   const playerSource = fs.readFileSync(path.join(SRC, PLAYER_FILE), 'utf8')

@@ -2,7 +2,7 @@
   "name": "penmusic",
   "appName": "PenMusic",
   "appid": "8001749598192572",
-  "version": "1.8.0",
+  "version": "1.9.5",
   "description": "PenMusic miniapp：离线音乐、歌词、封面、倍速、MusicFree 在线音源与实验室视频模式",
   "icon": "icon.png",
   "quickjs": {

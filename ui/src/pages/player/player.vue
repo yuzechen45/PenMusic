@@ -40,6 +40,7 @@
           :playing="!!state.isPlaying"
           :rate="state.rate || 1"
           :karaoke-enabled="karaokeEnabled"
+          :word-lift-enabled="wordLiftEnabled"
           :lyric-scale="lyricScale"
           :trans-scale="lyricTransScale"
           @seek-line="onSeekLine"
@@ -191,6 +192,7 @@ export default {
       engineError: '',
       showTranslation: true,
       karaokeEnabled: false,
+      wordLiftEnabled: false,
       /* 字号倍率（设置页的「歌词 / 翻译字体大小」）；播放页只负责读出来转发给面板 */
       lyricScale: 1,
       lyricTransScale: 1,
@@ -391,6 +393,7 @@ export default {
     applyLyricSettings(settings) {
       this.showTranslation = settings.showTranslation !== false
       this.karaokeEnabled = settings.karaokeEnabled === true
+      this.wordLiftEnabled = settings.wordLiftEnabled === true
       /* 字号倍率同样走这里：设置页 commit 后会 player.refreshSettings() → settingsChanged，
          所以正在播放的这一页立刻变大/变小，不用退出重进（归一化在 library.js） */
       this.lyricScale = normalizeLyricScale(settings.lyricScale)

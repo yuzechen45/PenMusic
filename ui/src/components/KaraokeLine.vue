@@ -64,6 +64,9 @@ const WORD_DONE_NEAR = '#e8e8ee'
 /* 正在唱的字：生命周期的前 35% 用来从暗色升到满青绿，剩下的时间化开成白。
  * 这个比例决定「光带」前端有多陡：越大越柔和，越小越像硬扫。 */
 const WORD_GLOW_RISE = 0.35
+const LIFT_STEPS = 12
+const TRAILING_MARK = /^[,.;:!?，。！？、；：…）》】」』”’]+$/
+const LATIN_RUN = /^[A-Za-z0-9'’-]+$/
 
 /*
  * props 非法时的兜底字号 / 行高（vh）—— 就是 1× 基准。
@@ -98,6 +101,40 @@ function pieceProgress(cell, position) {
   const duration = cell.endTime - cell.startTime
   if (!isFinite(duration) || duration <= 0) return 0
   return Math.max(0, Math.min(1, (position - cell.startTime) / duration))
+}
+
+function liftStep(cell, position) {
+  return Math.round(pieceProgress(cell, position) * LIFT_STEPS)
+}
+
+// 一个词盒决定换行位置，每个字仍保留自己的时间。合并标点时只修改显示副本。
+function liftGroups(pieces) {
+  const groups = []
+  let last = null
+  let count = 0
+  for (const piece of pieces) {
+    const cells = piece.cells || [piece]
+    for (const cell of cells) {
+      if (/^\s+$/.test(cell.text)) {
+        if (last) last.piece.spaceAfter = true
+        continue
+      }
+      const adjacent = last && !last.piece.spaceAfter
+      if (adjacent && TRAILING_MARK.test(cell.text)) {
+        last.cells[last.cells.length - 1].text += cell.text
+        continue
+      }
+      const latin = LATIN_RUN.test(cell.text)
+      if (!(adjacent && last.latin && latin)) {
+        last = { start: count, cells: [], latin, piece: { spaceAfter: false } }
+        groups.push(last)
+      }
+      last.cells.push({ text: cell.text, startTime: cell.startTime, endTime: cell.endTime })
+      count++
+    }
+    if (last && piece.spaceAfter) last.piece.spaceAfter = true
+  }
+  return groups
 }
 
 /**
@@ -172,6 +209,7 @@ export default {
     distance: { type: Number, default: 0 },
     running: { type: Boolean, default: false },
     enabled: { type: Boolean, default: false },
+    wordLift: { type: Boolean, default: false },
     position: { type: Number, default: 0 },
     rate: { type: Number, default: 1 },
     /*
@@ -219,6 +257,7 @@ export default {
      * `start` 是这个盒子第一个单元在扁平 states 里的下标。
      */
     groups() {
+      if (this.wordLift) return liftGroups(this.pieces)
       const out = []
       let at = 0
       for (let i = 0; i < this.pieces.length; i++) {
@@ -252,6 +291,21 @@ export default {
     },
     lineStyle() {
       return { opacity: this.active ? 1 : Math.max(0.32, 0.82 - this.distance * 0.09) }
+    },
+    liftStyles() {
+      const height = Math.min(6, this.fontPx * 0.23)
+      const styles = []
+      for (let step = 0; step <= LIFT_STEPS; step++) {
+        const phase = easeInOut(step / LIFT_STEPS)
+        const rise = Math.round(height * phase * 2) / 2
+        styles.push({
+          color: interpolateColor(WORD_OFF_NEAR, WORD_ON, phase),
+          transform: 'translateY(' + (-rise) + 'px)',
+          fontSize: this.fontPx + 'px',
+          lineHeight: this.linePx + 'px'
+        })
+      }
+      return styles
     }
   },
   methods: {
@@ -284,7 +338,7 @@ export default {
           this.states = next
         }
         // 只有正在唱的时候才把位置写进响应式字段（暂停时也写一次，画面精确停在那一刻）。
-        if (singing) this.now = position
+        if (singing && this.progressChanged(cells[cursor], position)) this.now = position
         return
       }
 
@@ -297,11 +351,14 @@ export default {
         const state = pieceState(cells[i], position)
         next.push(state)
         if (this.states[i] !== state) changed = true
-        if (state === 1) hasActive = true
+        if (state === 1 && this.progressChanged(cells[i], position)) hasActive = true
       }
       // 关键：在同一个单元的时间区间内，连数组引用都不变，没有响应式写入。
       if (changed) this.states = next
       if (hasActive) this.now = position
+    },
+    progressChanged(cell, position) {
+      return !this.wordLift || liftStep(cell, position) !== liftStep(cell, this.now)
     },
     /** 词盒：只管字号换算出来的词间距（折行由它当原子保证） */
     groupStyle(piece) {
@@ -312,6 +369,12 @@ export default {
     cellStyle(cell, index) {
       const now = this.now
       const state = this.states[index] || 0
+      if (this.wordLift) {
+        let step = 0
+        if (state === 2) step = LIFT_STEPS
+        if (state === 1) step = liftStep(cell, now)
+        return this.liftStyles[step]
+      }
       const font = this.fontPx
       const lh = this.linePx
       // 未唱/已唱色随当前行、邻行不同；正在唱的曲线两头分别接上这两个纯色。
@@ -394,7 +457,11 @@ export default {
     }
   },
   watch: {
-    position() { this.syncClock(false) },
+    position(next, prev) { this.syncClock(this.wordLift && next < prev) },
+    wordLift() {
+      this._stateKey = null
+      this.syncClock(true)
+    },
     rate() { this.syncClock(true) },
     running() { this.syncClock(true) },
     enabled() { this.syncClock(true) },

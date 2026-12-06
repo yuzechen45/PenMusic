@@ -489,5 +489,42 @@ console.log('用例 21：换行/换歌后不残留上一段的状态')
   ok('时钟重置到新位置', l.clock().now === 5.2)
   h.destroy()
 }
+{
+  const h = setup(), l = h.line
+  const pieces = [
+    { text: '你', startTime: 0, endTime: 1 },
+    { text: '，', startTime: 1, endTime: 1 },
+    { text: 'O', startTime: 2, endTime: 3 },
+    { text: 'K', startTime: 3, endTime: 4, spaceAfter: true },
+    { text: 'go', startTime: 5, endTime: 6 }
+  ]
+  h.change('pieces', pieces)
+  h.change('wordLift', true)
+  ok('标点随前字、英文按完整单词换行', l.groups.map(g => g.cells.map(c => c.text).join('')).join('|') === '你，|OK|go')
+  ok('英文逐字原时间保留', l.flatCells[2].startTime === 3 && pieces[0].text === '你')
+  const style = i => l.cellStyle(l.flatCells[i], i)
+  const lift = i => -parseFloat(style(i).transform.slice(11))
+  h.change('rate', 2)
+  h.advance(250)
+  ok('两倍速在 250ms 走到首字中点', l.now === 0.5 && lift(0) > 0 && lift(1) === 0)
+  const painted = l.now
+  h.advance(1)
+  ok('同一抬升档位无需刷新', l.now === painted)
+  h.change('position', 0.5)
+  h.change('running', false)
+  const frozen = style(0).transform
+  h.advance(900)
+  ok('暂停冻结字的位置与帧循环', style(0).transform === frozen && h.frames.size === 0)
+  h.change('position', 1.5)
+  ok('词间静默期间已唱字保持亮起，下一字在基线', lift(0) > 0 && style(0).color === '#4fe0c4' && lift(1) === 0)
+  h.change('running', true)
+  h.change('position', 2.5)
+  const beforeSeek = lift(1)
+  h.change('position', 2.3)
+  ok('播放中小幅倒拖立即降低当前字', lift(1) < beforeSeek)
+  h.change('wordLift', false)
+  ok('切回经典后清除位移', style(0).transform === undefined)
+  h.destroy()
+}
 console.log('[test-karaoke-line] ' + pass + ' passed, ' + fail + ' failed')
 process.exit(fail ? 1 : 0)

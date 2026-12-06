@@ -1,21 +1,24 @@
 <template>
   <div class="page vpage">
-    <!-- ================================================================
-         一、原生内核（主路线，迁移自 douyin 项目的 libjsapi_better_video.so）
-
-         画面**不由 Falcon UI 合成**：原生模块解出帧后直接写 framebuffer，
-         所以这一块只是一个透明的点击区 —— 点一下唤出/收起控制栏。
-         控制栏出现时画面会收缩到它上方（setView），否则会被 UI 盖掉。
-         ================================================================ -->
+    <!-- hole 给硬件画面留出合成区域，透明点击层负责唤出控制栏。 -->
     <div
       v-if="kernel === 'module'"
       class="vfb"
       :style="fbStyle"
-      @click="toggleControls"
-    ></div>
+    >
+      <hole class="v-hole" :style="fbStyle"></hole>
+      <div class="v-hit" @click="onVideoTap"
+        @touchstart="onVideoTouchStart" @touchmove="onVideoTouchMove"
+        @touchend="onVideoTouchEnd" @touchcancel="onVideoTouchCancel"></div>
+    </div>
+    <firmware-video v-if="kernel === 'element'" :source="src" @fallback="openShell" @close="onClose"></firmware-video>
+    <div v-if="kernel === 'module' && !controlsVisible" class="v-reopen" @click="showControls" @touchend="showControls">
+      <text class="v-reopen-text">显示控制栏</text>
+    </div>
 
     <!-- 控制栏：只在唤出时存在（不存在就不会重绘，画面才不会被盖掉） -->
-    <div v-if="kernel === 'module' && controlsVisible" class="vbar">
+    <div v-if="kernel === 'module' && controlsVisible" class="vbar"
+      @touchstart="onControlTouchStart" @touchend="onControlTouchEnd" @touchcancel="onControlTouchEnd">
       <div class="pill pill-primary vbtn" @click="onTogglePlay">
         <text class="pill-text-ink">{{ playing ? '暂停' : '播放' }}</text>
       </div>
@@ -42,6 +45,9 @@
       <div class="pill pill-ghost vbtn" @click="openSinkSheet">
         <text class="pill-text">{{ sinkLabel }}</text>
       </div>
+      <div v-if="canAlign" class="pill pill-ghost vbtn" @click="openAlignment">
+        <text class="pill-text">校准</text>
+      </div>
       <div class="pill pill-ghost vbtn" @click="onClose">
         <text class="pill-text">退出</text>
       </div>
@@ -59,7 +65,7 @@
          厂商示例就是：filesrc ! qtdemux ! h264parse ! mppvideodec ! waylandsink。
          这里把那条管道拉起来，再用信号给它加上「暂停 / 继续 / 停止 / 改尺寸」。
          ================================================================ -->
-    <template v-if="kernel !== 'module'">
+    <template v-if="kernel !== 'module' && kernel !== 'element'">
       <div class="vhead">
         <text class="vtitle">{{ name || '视频' }}</text>
         <div class="filler"></div>
@@ -145,11 +151,15 @@
       @close="closeSheet"
     ></option-sheet>
 
+    <option-sheet v-if="sheet === 'alignment'" title="视频画面位置" :columns="3"
+      :options="alignmentOptions" value="" @select="onAlignmentPicked" @close="closeSheet"></option-sheet>
+
     <div v-if="toast" class="page-toast">
       <div class="toast-inner">
         <text class="toast-text">{{ toast }}</text>
       </div>
     </div>
+    <bluetooth-prompt></bluetooth-prompt>
   </div>
 </template>
 
@@ -203,6 +213,11 @@ import { runProbeCommands, getProbeShell, execViaShell } from '../../services/pr
 import videoNative from '../../services/videoNative.js'
 import gstPlayer, { SIZES as GST_SIZES } from '../../services/gstPlayer.js'
 import OptionSheet from '../../components/OptionSheet.vue'
+import FirmwareVideo from '../../components/FirmwareVideo.vue'
+import { touchPoints } from '../../utils/touch.js'
+import { createVideoGesture } from '../../utils/videoGesture.js'
+import bluetooth, { videoAudioDevice } from '../../services/bluetooth.js'
+import BluetoothPrompt from '../../components/BluetoothPrompt.vue'
 
 /** 探测命令：有没有播放器、有没有解码器、有没有显示面 */
 const PROBE_COMMANDS = [
@@ -228,6 +243,12 @@ const SHELL_PLAYER_COMMAND = 'command -v gst-play-1.0 >/dev/null 2>&1 && echo gs
   'command -v gst-launch-1.0 >/dev/null 2>&1 && echo gst-launch-1.0; echo "@@END"'
 
 const RATE_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 2]
+const CONTROLS_IDLE_MS = 3000
+const ALIGNMENT_OPTIONS = [
+  { value: '-32', label: '上移 32 px' }, { value: '-8', label: '上移 8 px' },
+  { value: 'reset', label: '恢复自动' }, { value: '8', label: '下移 8 px' },
+  { value: '32', label: '下移 32 px' }, { value: 'fit', label: '重置缩放' }
+]
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -243,7 +264,7 @@ function formatTime(ms) {
 
 export default {
   name: 'video',
-  components: { OptionSheet },
+  components: { OptionSheet, FirmwareVideo, BluetoothPrompt },
   data() {
     return {
       /** 播放内核：'' 未定 / 'module' 原生 / 'shell' 外部播放器 / 'none' 都没有 */
@@ -262,6 +283,8 @@ export default {
       posMs: 0,
       durMs: 0,
       rate: 1,
+      alignmentY: 0,
+      canAlign: false,
       volume: 70,
       /**
        * 画面走哪条显示路（设置里的 `videoSink`，取值见 `videoNative.SINK_MODES`）。
@@ -300,8 +323,9 @@ export default {
   computed: {
     /** 画面区高度：控制栏唤出时收缩，隐藏时铺满 */
     fbStyle() {
-      return { height: this.controlsVisible ? '74vh' : '100vh' }
+      return { height: this.controlsVisible ? '74vh' : '90vh' }
     },
+    alignmentOptions() { return ALIGNMENT_OPTIONS },
     percent() {
       if (!(this.durMs > 0)) return 0
       const p = (this.posMs / this.durMs) * 100
@@ -329,6 +353,7 @@ export default {
       for (let i = 0; i < list.length; i++) {
         out.push({ value: String(list[i].value), label: list[i].label })
       }
+      out.push({ value: '4', label: '固件视频组件' })
       return out
     },
     rateValue() {
@@ -343,6 +368,7 @@ export default {
     },
     /** 画面区中间那行字：说明现在能不能看、为什么 */
     stageText() {
+      if (!this.src) return '请从曲库中选择一个视频文件'
       if (this.kernel === 'none') {
         return '没有可用的视频内核 —— 这台机器既加载不了原生模块，也没有 gst 播放器'
       }
@@ -376,26 +402,39 @@ export default {
     stateStyle() {
       return this.stateText ? { color: '#f7c948' } : {}
     },
+    controlsCanHide() {
+      return this.kernel === 'module' && this.controlsVisible &&
+        this.playing && !this.starting && !this.stateText && !this.sheet
+    },
     warnStyle() {
       return { color: '#f7c948' }
     }
   },
+  watch: {
+    controlsCanHide() { this.scheduleControlsHide() }
+  },
   mounted() {
+    this._closed = false
     this._posMs = 0
     this._durMs = 0
     this._elapsedTick = null
     this._offGst = gstPlayer.on('change', (snap) => {
       this.playState = snap
     })
+    this._audioRouteKey = this.audioRouteKey(bluetooth.snapshot())
+    this._offBluetooth = bluetooth.on('change', (snapshot) => this.onBluetoothChange(snapshot))
     this.resolveSource()
-    this.boot()
+    this.boot().catch((err) => {
+      if (!this._closed) this.stateText = '视频起播失败：' + String(err && err.message || err)
+    })
   },
   beforeDestroy() {
+    this._closed = true
     if (this._offGst) this._offGst()
+    if (this._offBluetooth) this._offBluetooth()
     this._offGst = null
     this.stopElapsedTick()
     /* 离开页面必须停：gst 是独立进程，不停就会一直在后台出声 / 占屏 */
-    gstPlayer.stop()
     this.teardown()
     if (this.toastTimer) {
       clearTimeout(this.toastTimer)
@@ -405,42 +444,61 @@ export default {
   methods: {
     /* ---------------- 启动 ---------------- */
 
-    /**
-     * 定内核。
-     *
-     * **原生内核默认不试**：真机上宿主遇到不认识的模块名时，`import('video')`
-     * 既不 resolve 也不 reject —— 整个 JS 线程被卡住，页面永远停在
-     * 「正在检查播放内核」。所以它只能由用户在设置里显式打开
-     * （设置 → 实验室 → 原生视频内核），默认走系统播放器那条路。
-     */
+    /** 自动模式优先使用随包的 VideoBridge。用户也可直接选固件组件或系统播放器。 */
     async boot() {
       const settings = await loadSettings()
+      if (this._closed) return
+      this.alignmentY = Math.max(-127, Math.min(127, Math.round(Number(settings.videoAlignmentY)) || 0))
+      if (!this.src) {
+        this.kernel = 'none'
+        return
+      }
+      if (Number(settings.videoSink) === 4) {
+        this.kernel = 'element'
+        return
+      }
       this.sinkMode = videoNative.normalizeSinkMode(settings.videoSink)
       if (settings.nativeVideo === true) {
         const hasModule = await videoNative.available(4000)
+        if (this._closed) return
         if (hasModule) {
           this.kernel = 'module'
-          /* 矩形由内核按视频比例自己算，这里只说一句「控制栏可见」 */
-          await videoNative.setControls(true)
-          await this.startPlay()
+          await this.$nextTick()
+          if (this._closed) return
+          const ok = await this.startPlay()
+          if (!ok && !this._closed && this.sinkMode === 0) this.kernel = 'element'
           return
         }
         this.moduleError = videoNative.lastError()
+        if (this.sinkMode === 0) {
+          this.kernel = 'element'
+          return
+        }
       } else {
         this.moduleError = '未启用（设置 → 实验室 → 原生视频内核）'
       }
 
+      await this.openShell(this.moduleError)
+    },
+
+    async openShell(reason) {
+      if (this._closed || this._openingShell) return
+      this._openingShell = true
+      this.kernel = ''
       const hasShell = await this.withTimeout(this.hasShellPlayer(), 3000, false)
+      if (this._closed) return
+      await gstPlayer.cleanup()
+      if (this._closed) return
       this.kernel = hasShell ? 'shell' : 'none'
       this.stateText = hasShell
         ? '系统播放器：点「播放」开始 —— 可暂停、可停止、可改画面大小'
-        : '本机没有 gst 播放器，也没启用原生内核 —— 只能「只播声音」'
+        : '没有检测到系统播放器，可选择「只播声音」'
 
       /* 上一次可能还有残留的播放进程（离开页面时杀过，但崩溃/断电不一定），
          这里清一次，避免一进页面就有声音从后台冒出来 */
-      await gstPlayer.cleanup()
       gstPlayer.setSize(this.sizeValue)
-      this.playRow = null
+      this.playRow = reason ? { label: '播放方式', value: reason, warn: true } : null
+      this._openingShell = false
     },
 
     /** 给一个 Promise 加超时（超时返回 fallback，绝不把界面吊死） */
@@ -473,15 +531,20 @@ export default {
      *   - 失败过的**主机**进黑名单沉底（不删，可能是临时抖动）；
      *   - 整轮有总预算（20 秒），超了就别再试，直接报错。
      */
-    async startPlay() {
-      if (this.starting || !this.src) return false
+    async startPlay(route) {
+      if (this._closed || this.starting || !this.src) return false
+      this.clearVideoGesture()
+      this.canAlign = false
+      this._opened = false
       this.starting = true
       this.stateText = '正在起播…'
-      let budget = 20000
+      const deadline = Date.now() + 20000
       let lastError = ''
       let done = false
 
       try {
+        const audioDevice = route === undefined ? await this.withTimeout(videoAudioDevice(), 4000, '') : route
+        if (this._closed) return false
         const candidates = videoNative.orderByHostHealth(videoNative.playUrlCandidates(this.src))
         const geom = {
           screenW: videoNative.SCREEN_W,
@@ -491,38 +554,59 @@ export default {
           rectW: videoNative.SCREEN_W,
           rectH: this.controlsVisible
             ? videoNative.RECT_WITHBAR.rectH
-            : videoNative.RECT_FULL.rectH,
+            : videoNative.RECT_WITH_REOPEN.rectH,
           rate: this.rate,
           volume: this.volume,
+          audioDevice,
+          alignmentY: this.alignmentY,
           hostSurface: this.sinkMode === 1,
           controls: this.controlsVisible,
           /* 显示后端：内核照这个走，不再自己猜降级 */
           sinkMode: this.sinkMode
         }
 
-        for (let i = 0; i < candidates.length && i < 8 && budget > 0 && !done; i++) {
+        for (let i = 0; i < candidates.length && i < 8 && Date.now() < deadline && !done; i++) {
           const url = candidates[i]
-          for (let attempt = 0; attempt < 2 && budget > 0 && !done; attempt++) {
-            if (attempt > 0) {
+          for (let attempt = 0; attempt < 2 && Date.now() < deadline && !done; attempt++) {
+            if (this._closed) return false
+            if (attempt > 0 || i > 0) {
               try { await videoNative.stop() } catch (err) { /* 忽略 */ }
               await sleep(350)
             }
+            if (this._closed) return false
             const result = await videoNative.play(Object.assign({ path: url }, geom))
+            if (this._closed) return false
             if (!result || !result.ok) {
               lastError = (result && result.error) || 'play-failed'
               continue
             }
-            const waitMs = Math.min(6000, Math.max(1500, budget))
+            const waitMs = Math.min(6000, Math.max(0, deadline - Date.now()))
             const frame = await videoNative.waitFirstFrame({
               initial: result,
               timeoutMs: waitMs,
+              cancelled: () => this._closed,
               read: () => videoNative.status()
             })
-            budget -= (frame.waited + 300)
+            if (this._closed) return false
             if (frame.ok) {
               done = true
+              this._videoAudioDevice = audioDevice
+              this._opened = true
               this.stateText = ''
-              this.kernelText = [result.backend, result.hostNote].filter(Boolean).join(' · ')
+              const backend = result.backend || ''
+              this.kernelText = [backend, result.hostNote].filter(Boolean).join(' · ')
+              if (/@(?:host|kms)$/.test(backend)) {
+                const info = await videoNative.info()
+                if (this._closed) return false
+                this._videoGesture = createVideoGesture()
+                this.canAlign = true
+                this._videoSize = {
+                  w: info && info.screenW || videoNative.SCREEN_W,
+                  h: info && info.screenH || videoNative.SCREEN_H,
+                  videoW: frame.w,
+                  videoH: frame.h
+                }
+              }
               this.playing = true
               this.durMs = Number(result.durationMs) || (await videoNative.duration()) || 0
               this._durMs = this.durMs
@@ -531,17 +615,23 @@ export default {
               await this.bindEvents()
               break
             }
-            lastError = 'no-first-frame'
+            lastError = frame.error || '未取得视频画面尺寸'
             videoNative.markHostBad(url, lastError)
             /* 这条候选已经判死，换下一个（不再对它重试） */
             break
           }
         }
+      } catch (err) {
+        lastError = String(err && err.message || err)
       } finally {
         this.starting = false
       }
 
       if (!done) {
+        if (this._closed) return false
+        this.unbindEvents()
+        await videoNative.stop()
+        if (this._closed) return false
         this.playing = false
         /* 失败时把内核能力一并报出来：分辨「硬解不在」「显示元件不在」「符号/版本不对」 */
         let caps = ''
@@ -568,12 +658,19 @@ export default {
      * 直接写响应式字段是安全的。
      */
     async bindEvents() {
-      if (this.kernel !== 'module' || this._videoOff) return
+      if (this._closed || this.kernel !== 'module' || this._videoOff) return
       const offs = []
       this._videoOff = offs
       const on = async (topic, handler) => {
+        if (this._videoOff !== offs) return
         try {
-          const token = await videoNative.on(topic, handler)
+          const token = await videoNative.on(topic, (payload) => {
+            if (!this._closed && this._videoOff === offs) handler(payload)
+          })
+          if (this._videoOff !== offs) {
+            await videoNative.off(topic, token)
+            return
+          }
           if (token !== null && token !== undefined) offs.push([topic, token])
         } catch (err) { /* 订阅失败不影响播放 */ }
       }
@@ -605,9 +702,7 @@ export default {
         this.playing = false
         this._posMs = Number(payload && payload.ms) || this._durMs
         this.posMs = this._posMs
-        const pct = this._durMs > 0 ? Math.round((this._posMs / this._durMs) * 100) : 100
-        /* 看完的才记「已看完」（阈值在设置里，默认 95%） */
-        if (pct >= this.completionThreshold) this.markPlayed()
+        this.stateText = '播放完毕'
       })
 
       await on('onView', (payload) => {
@@ -638,10 +733,166 @@ export default {
       })
     },
 
-    /** 点画面：唤出/收起控制栏。收起时把画面重新铺满。 */
+    audioRouteKey(snapshot) {
+      return [snapshot.connected, snapshot.mac, snapshot.manual, snapshot.answer].join('|')
+    },
+
+    onBluetoothChange(snapshot) {
+      const key = this.audioRouteKey(snapshot)
+      if (key === this._audioRouteKey) return
+      this._audioRouteKey = key
+      if (!this._opened || this.kernel !== 'module' || this._closed) return
+      this._audioRouteDirty = true
+      this.updateVideoAudio()
+    },
+
+    async updateVideoAudio() {
+      if (this._audioRouteBusy || this.starting) return
+      this._audioRouteBusy = true
+      try {
+        while (this._audioRouteDirty && !this._closed && this.kernel === 'module') {
+          this._audioRouteDirty = false
+          const route = await this.withTimeout(videoAudioDevice(), 4000, '')
+          if (this._closed || this.kernel !== 'module' || this.starting) return
+          if (route === this._videoAudioDevice) continue
+          const status = await videoNative.status()
+          if (this._closed || this.kernel !== 'module' || this.starting) return
+          const position = status.ok ? status.positionMs : this._posMs
+          const paused = status.ok ? status.paused : !this.playing
+          const view = this._shownViewport
+          if (!await this.startPlay(route) || this._closed) return
+          if (position > 0) await videoNative.seek(position)
+          if (paused) await videoNative.pause()
+          if (this._videoGesture && view) {
+            this._videoGesture = createVideoGesture(view)
+            this._shownViewport = view
+            this._pendingViewport = view
+            this.flushVideoViewport()
+          }
+        }
+      } catch (err) {
+        if (!this._closed) this.showToast('切换视频音频失败')
+      } finally {
+        this._audioRouteBusy = false
+      }
+    },
+
+    onVideoTap() {
+      if (Date.now() >= (this._ignoreVideoClickUntil || 0)) this.toggleControls()
+    },
+
+    onVideoTouchStart(event) {
+      this._ignoreVideoClickUntil = 0
+      this._videoTouchActive = true
+      this.stopControlsHide()
+      if (this._videoGesture) this._videoGesture.begin(touchPoints(event))
+    },
+
+    onVideoTouchMove(event) {
+      if (!this._videoGesture) return
+      const size = this._videoSize
+      const view = this._videoGesture.move(touchPoints(event), {
+        w: size.w, h: size.h - Math.round(size.h * (this.controlsVisible ? 0.26 : 0.1)),
+        videoW: size.videoW, videoH: size.videoH
+      })
+      if (view) {
+        this._ignoreVideoClickUntil = Date.now() + 350
+        this._pendingViewport = view
+        this.flushVideoViewport()
+      }
+    },
+
+    onVideoTouchEnd(event) {
+      const remaining = touchPoints(event, true)
+      const moved = this._videoGesture && this._videoGesture.end(remaining)
+      if (remaining.length || !this._videoTouchActive) return
+      this._videoTouchActive = false
+      const now = Date.now()
+      if (!moved && now >= (this._ignoreVideoClickUntil || 0)) this.toggleControls()
+      this._ignoreVideoClickUntil = now + 350
+      this.scheduleControlsHide()
+    },
+
+    onVideoTouchCancel() {
+      this._videoTouchActive = false
+      if (this._videoGesture) this._videoGesture.cancel()
+      this._ignoreVideoClickUntil = Date.now() + 350
+      this.scheduleControlsHide()
+    },
+
+    clearVideoGesture() {
+      this._videoTouchActive = false
+      this._videoGesture = null
+      this._shownViewport = null
+      this._videoSize = null
+      this._pendingViewport = null
+      clearTimeout(this._viewportTimer)
+      this._viewportTimer = null
+    },
+
+    flushVideoViewport() {
+      if (this._closed || this._viewportTimer != null || this._viewportBusy || !this._pendingViewport) return
+      this._viewportTimer = setTimeout(async () => {
+        this._viewportTimer = null
+        const view = this._pendingViewport
+        const gesture = this._videoGesture
+        if (this._closed || !view || !gesture) return
+        this._pendingViewport = null
+        this._viewportBusy = true
+        try {
+          const result = await videoNative.setViewport(view)
+          if (this._videoGesture === gesture && (!result || !result.ok)) {
+            this.clearVideoGesture()
+            this.showToast('此固件的原生输出暂不支持视频缩放')
+          } else if (this._videoGesture === gesture) this._shownViewport = view
+        } finally {
+          this._viewportBusy = false
+          this.flushVideoViewport()
+        }
+      }, 34)
+    },
+
+    onControlTouchStart() {
+      this._controlTouchActive = true
+      this.stopControlsHide()
+    },
+
+    onControlTouchEnd() {
+      this._controlTouchActive = false
+      this.scheduleControlsHide()
+    },
+
+    stopControlsHide() {
+      clearTimeout(this._controlsHideTimer)
+      this._controlsHideTimer = null
+    },
+
+    canAutoHideControls() {
+      return !this._closed && this.controlsCanHide &&
+        !this._videoTouchActive && !this._controlTouchActive
+    },
+
+    scheduleControlsHide() {
+      this.stopControlsHide()
+      if (!this.canAutoHideControls()) return
+      const timer = setTimeout(() => {
+        if (this._controlsHideTimer !== timer) return
+        this._controlsHideTimer = null
+        if (this.canAutoHideControls()) this.toggleControls()
+      }, CONTROLS_IDLE_MS)
+      this._controlsHideTimer = timer
+    },
+
+    /** 轻点画面切换控制栏，也可以用底部的固定入口打开。 */
+    showControls() {
+      if (!this.controlsVisible) this.toggleControls()
+    },
+
     async toggleControls() {
-      if (this.kernel !== 'module') return
+      if (this._closed || this.kernel !== 'module') return
+      if (this._videoGesture) this._videoGesture.cancel()
       this.controlsVisible = !this.controlsVisible
+      this._controlTouchActive = false
       if (this.controlsVisible) {
         /* 先把数据补上再重绘，避免出现一帧空白 */
         this.posMs = this._posMs
@@ -652,10 +903,11 @@ export default {
     },
 
     async onTogglePlay() {
-      if (this.kernel !== 'module') return
+      if (this.kernel !== 'module' || this.starting) return
+      if (!this._opened) return this.startPlay()
       if (this.playing) {
         const r = await videoNative.pause()
-        if (r && r.ok === false) this.showToast('暂停失败：' + (r.error || '未知'))
+        if (r && r.ok === false) return this.showToast('暂停失败：' + (r.error || '未知'))
         this.playing = false
         return
       }
@@ -666,14 +918,16 @@ export default {
         this.posMs = 0
       }
       const r = await videoNative.resume()
-      if (r && r.ok === false) this.showToast('继续播放失败：' + (r.error || '未知'))
+      if (r && r.ok === false) return this.showToast('继续播放失败：' + (r.error || '未知'))
       this.playing = true
       await this.bindEvents()
     },
 
     async onJump(seconds) {
-      if (this.kernel !== 'module') return
-      const target = Math.max(0, Math.min(this._durMs || 0, this._posMs + seconds * 1000))
+      if (this.kernel !== 'module' || this.starting) return
+      this.scheduleControlsHide()
+      let target = Math.max(0, this._posMs + seconds * 1000)
+      if (this._durMs > 0) target = Math.min(target, this._durMs)
       const r = await videoNative.seek(target)
       if (r && r.ok === false) {
         this.showToast('跳转失败：' + (r.error || '未知'))
@@ -684,15 +938,23 @@ export default {
     },
 
     async onClose() {
+      this._closed = true
       await this.teardown()
       this.goBack()
     },
 
     async teardown() {
+      if (this._released) return
+      this._released = true
+      this.stopControlsHide()
+      this.clearVideoGesture()
+      this.unbindEvents()
       if (this.kernel === 'module') {
         try { await videoNative.stop() } catch (err) { /* 忽略 */ }
       }
-      try { await gstPlayer.stop() } catch (err) { /* 忽略 */ }
+      if (this.kernel === 'shell') {
+        try { await gstPlayer.stop() } catch (err) { /* 退出时忽略 */ }
+      }
       this.playing = false
     },
 
@@ -708,6 +970,29 @@ export default {
       this.sheet = 'sink'
     },
 
+    openAlignment() {
+      this.sheet = 'alignment'
+    },
+
+    async onAlignmentPicked(value) {
+      if (value === 'fit') {
+        this.sheet = ''
+        if (this._videoGesture) {
+          this._videoGesture = createVideoGesture()
+          this._pendingViewport = { zoom: 1, x: 0, y: 0 }
+          this.flushVideoViewport()
+        }
+        return
+      }
+      const y = value === 'reset' ? 0 : Math.max(-127, Math.min(127, this.alignmentY + Number(value)))
+      if (!isFinite(y)) return
+      const result = await videoNative.setAlignment(y)
+      if (!result || !result.ok) return this.showToast('当前输出不支持位置校准')
+      this.alignmentY = y
+      this.sheet = ''
+      try { await saveSettings({ videoAlignmentY: y }) } catch (err) { this.showToast('位置仅应用于本次播放') }
+    },
+
     /**
      * 换显示后端并**立刻按新方式重起**。
      *
@@ -717,16 +1002,29 @@ export default {
      */
     async onSinkPicked(value) {
       this.sheet = ''
+      if (this.starting || this._closed) return
+      if (String(value) === '4') {
+        try { await saveSettings({ videoSink: 4 }) } catch (err) { /* 仍可本次使用 */ }
+        if (this._closed) return
+        this.clearVideoGesture()
+        this.unbindEvents()
+        await videoNative.stop()
+        if (!this._closed) this.kernel = 'element'
+        return
+      }
       const next = videoNative.normalizeSinkMode(value)
       if (next === this.sinkMode && this.playing) return
       this.sinkMode = next
-      try { saveSettings({ videoSink: next }) } catch (err) { /* 存不下不影响本次播放 */ }
+      try { await saveSettings({ videoSink: next }) } catch (err) { /* 存不下不影响本次播放 */ }
+      if (this._closed) return
       if (this.kernel !== 'module' || !this.src) return
+      this.clearVideoGesture()
       this.stateText = '正在切换到「' + videoNative.sinkModeLabel(next) + '」…'
       try { await videoNative.stop() } catch (err) { /* 忽略 */ }
       await sleep(350)
       this.playing = false
-      await this.startPlay()
+      const ok = await this.startPlay()
+      if (!ok && !this._closed && next === 0) this.kernel = 'element'
     },
 
     closeSheet() {
@@ -829,7 +1127,9 @@ export default {
         this.showToast('没有视频路径')
         return
       }
+      if (this.kernel === 'shell') await this.onStopVideo()
       const player = (await import('../../services/player.js')).default
+      if (this._closed) return
       const track = { path: this.src, name: this.name || this.src.split('/').pop() }
       player.setPlaylist([track], 0, true)
       this.showToast('已交给音频引擎播音轨，用首页的悬浮条控制')
@@ -868,7 +1168,9 @@ export default {
     /** 从 0 开始拉一条新管道（三种候选自动降级） */
     async startFromScratch() {
       this.playRow = { label: '系统播放器', value: '正在起播…', warn: false }
-      const result = await gstPlayer.play(this.src, { size: this.sizeValue })
+      const audioDevice = await this.withTimeout(videoAudioDevice(), 4000, '')
+      if (this._closed) return
+      const result = await gstPlayer.play(this.src, { size: this.sizeValue, audioDevice })
       if (result.ok) {
         this.playRow = {
           label: '播放中 · 管道 ' + result.variant,
@@ -986,8 +1288,36 @@ export default {
 
 /* 原生画面区：纯点击区，不放任何内容 —— 帧是原生直接写 fb 的 */
 .vfb {
+  position: relative;
   width: 100%;
-  background-color: #000000;
+  background-color: transparent;
+}
+
+.v-hole {
+  width: 100%;
+  background-color: transparent;
+}
+
+.v-hit {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: transparent;
+}
+
+.v-reopen {
+  height: 10vh;
+  width: 100vw;
+  align-items: center;
+  justify-content: center;
+  background-color: @surface;
+}
+
+.v-reopen-text {
+  font-size: @fs-xs;
+  color: @text;
 }
 
 /* 控制栏：高 26vh，正好是画面收缩后让出来的那一截（见 RECT_WITHBAR） */

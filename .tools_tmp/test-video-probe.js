@@ -150,7 +150,7 @@ if (!videoScript) throw new Error('读不到 video.vue 的 <script>')
  * @param {Object} page      $page 上有什么（options / params）
  * @param {Object} falcon    $falcon 上有什么（query）
  */
-function loadVideo(selected, page, falcon) {
+function loadVideo(selected, page, falcon, overrides = {}) {
   let js = videoScript[1]
     .replace(/import\s+[\s\S]*?from\s+['"][^'"]+['"];?/g, '')
     .replace(/\bexport\s+default\b/, 'module.exports =')
@@ -169,6 +169,11 @@ function loadVideo(selected, page, falcon) {
     /* 视频页现在有两个子组件（倍速面板 + 蓝牙确认框）——
        本测试只验 resolveSource，组件给空壳即可（components 里会引用到） */
     OptionSheet: {},
+    FirmwareVideo: {},
+    BluetoothPrompt: {},
+    videoAudioDevice: async () => '',
+    touchPoints: () => [],
+    createVideoGesture: () => ({}),
     gstPlayer: {
       on: function () { return function () {} },
       snapshot: function () { return { playing: false, paused: false, elapsedMs: 0 } },
@@ -189,6 +194,7 @@ function loadVideo(selected, page, falcon) {
     }
   }
   sandbox.global = sandbox
+  Object.assign(sandbox, overrides)
   vm.runInNewContext(js, sandbox, { filename: 'video.vue<script>' })
   const comp = sandbox.module.exports
   const self = Object.assign({}, comp.data())
@@ -200,7 +206,177 @@ function loadVideo(selected, page, falcon) {
   })
   Object.keys(comp.methods).forEach(function (k) { self[k] = comp.methods[k].bind(self) })
   self.$page = page || null
+  self.$nextTick = () => Promise.resolve()
   return self
+}
+
+async function testBackendSelection() {
+  for (const [mode, available, started, expected] of [
+    [0, true, true, 'module'], [0, true, false, 'element'], [0, false, false, 'element'],
+    [1, true, false, 'module'], [4, false, false, 'element']
+  ]) {
+    let probes = 0, plays = 0
+    const page = loadVideo({ path: '/a.mp4' }, null, null, {
+      loadSettings: async () => ({ nativeVideo: true, videoSink: mode }),
+      videoNative: {
+        normalizeSinkMode: Number, available: async () => { probes++; return available },
+        lastError: () => 'module missing'
+      }
+    })
+    page.resolveSource()
+    page.startPlay = async () => { plays++; return started }
+    await page.boot()
+    ok('后端选择 ' + [mode, available, started].join('/'), page.kernel === expected &&
+      probes === (mode === 4 ? 0 : 1) && plays === (available && mode !== 4 ? 1 : 0))
+  }
+  let ready, starts = 0
+  const page = loadVideo({ path: '/a.mp4' }, null, null, {
+    loadSettings: async () => ({ nativeVideo: true, videoSink: 0 }),
+    videoNative: { normalizeSinkMode: Number, available: () => new Promise(r => { ready = r }) }
+  })
+  page.resolveSource()
+  page.startPlay = async () => { starts++; return true }
+  const boot = page.boot()
+  await new Promise(resolve => setImmediate(resolve))
+  page._closed = true
+  ready(true)
+  await boot
+  ok('切出后迟到的原生模块不会启动播放', starts === 0)
+}
+
+async function testFirmwareControls() {
+  const sfc = fs.readFileSync(path.join(__dirname, '../ui/src/components/FirmwareVideo.vue'), 'utf8')
+  const script = sfc.match(/<script>([\s\S]*?)<\/script>/)[1].replace('export default', 'module.exports =')
+  const ctx = { module: { exports: {} }, clearTimeout }
+  vm.runInNewContext(script, ctx)
+  const comp = ctx.module.exports
+  const calls = []
+  const media = {
+    play(n) { calls.push(['play', n]) }, pause() { calls.push(['pause']) },
+    resume() { calls.push(['resume']) }, seekto(s) { calls.push(['seekto', s]) },
+    seek(ms) { calls.push(['seek', ms]) }, setSrc(url) { calls.push(['src', url]) }
+  }
+  const page = Object.assign(comp.data(), { $refs: { media }, source: '/userdisk/曲 目#1.mp4', $emit: name => calls.push([name]) })
+  for (const [name, fn] of Object.entries(comp.methods)) page[name] = fn.bind(page)
+  for (const [name, fn] of Object.entries(comp.computed)) Object.defineProperty(page, name, {get: fn.bind(page)})
+  ok('组件本地路径编码后空格和 # 可还原', decodeURIComponent(page.url) === 'file://' + page.source && page.url.includes('%23'))
+  await page.toggle()
+  await page.toggle()
+  await page.toggle()
+  ok('组件使用 play(0)、pause、resume', JSON.stringify(calls) === '[["play",0],["pause"],["resume"]]')
+  ok('无真实时间事件时不伪造跳转位置', !page.canSeek)
+  page.onTime({ detail: { currentTime: 13, duration: 20 } })
+  await page.jump(10)
+  delete media.seekto
+  await page.jump(-10)
+  ok('seekto 传秒且钳制结尾，seek 传毫秒', calls[3][1] === 19 && calls[4][1] === 3000)
+  page.onError()
+  comp.beforeDestroy.call(page)
+  ok('组件出错时先释放源并且只回退一次', JSON.stringify(calls.slice(5)) === '[["pause"],["src",""],["fallback"]]')
+}
+
+async function testViewportDispatch() {
+  const pending = []
+  const calls = []
+  let finish
+  const page = loadVideo({ path: '/a.mp4' }, null, null, {
+    setTimeout: (callback) => { pending.push(callback); return pending.length },
+    videoNative: {
+      setViewport(view) {
+        calls.push(view.zoom)
+        return new Promise(resolve => { finish = resolve })
+      }
+    }
+  })
+  page._videoGesture = {}
+  page._pendingViewport = { zoom: 2 }
+  page.flushVideoViewport()
+  page._pendingViewport = { zoom: 2.5 }
+  page.flushVideoViewport()
+  const first = pending.shift()()
+  page._pendingViewport = { zoom: 3 }
+  page.flushVideoViewport()
+  ok('原生几何每次只发一个在途请求，并合并手势中的中间值', calls.join() === '2.5' && pending.length === 0)
+  finish({ ok: true })
+  await first
+  ok('处理完第一笔仍会发送最后一个触点的画面', pending.length === 1)
+  const last = pending.shift()()
+  finish({ ok: true })
+  await last
+  ok('最终缩放值完整送达内核', calls.join() === '2.5,3')
+}
+
+async function testVideoRecovery() {
+  const device = 'bluealsa:DEV=AA:BB:CC:DD:EE:FF,PROFILE=a2dp'
+  const calls = []
+  const page = loadVideo({ path: '/a.mp4' }, null, null, {
+    videoAudioDevice: async () => device,
+    videoNative: {
+      status: async () => ({ ok: true, positionMs: 87000, paused: true }),
+      seek: async ms => calls.push(ms),
+      pause: async () => calls.push('paused')
+    }
+  })
+  page.toggleControls = () => { page.controlsVisible = !page.controlsVisible }
+  page.controlsVisible = false
+  page.showControls()
+  page.showControls()
+  ok('固定入口同时收到 touchend 和 click 时只打开控制栏', page.controlsVisible)
+  page.onVideoTouchStart({})
+  page.onVideoTouchEnd({})
+  page.onVideoTap()
+  ok('一次轻点只切换一次控制栏', !page.controlsVisible)
+  page.kernel = 'module'
+  page._opened = true
+  page.startPlay = async route => { calls.push(route); return true }
+  page._audioRouteDirty = true
+  await page.updateVideoAudio()
+  ok('视频切蓝牙时显式重新指定 PCM 并恢复位置和暂停状态',
+    JSON.stringify(calls) === JSON.stringify([device, 87000, 'paused']))
+}
+
+async function testControlsIdle() {
+  let seq = 0
+  const pending = new Map()
+  const sent = []
+  const page = loadVideo({ path: '/a.mp4' }, null, null, {
+    setTimeout: (callback, delay) => { pending.set(++seq, { callback, delay }); return seq },
+    clearTimeout: id => pending.delete(id),
+    videoNative: { setControls: async visible => sent.push(visible), stop: async () => {} }
+  })
+  page.kernel = 'module'
+  page.playing = true
+  page.scheduleControlsHide()
+  const first = pending.get(seq)
+  ok('正常播放无操作时，3 秒后收起控制栏', first && first.delay === 3000)
+  page.onVideoTouchStart({})
+  first.callback()
+  ok('手指按住画面时，取消的旧计时也不能收起', page.controlsVisible && pending.size === 0)
+  page.onVideoTouchCancel()
+  const afterDrag = pending.get(seq)
+  ok('结束手势后重新计满 3 秒', afterDrag && afterDrag.delay === 3000)
+  page.openRateSheet()
+  page.scheduleControlsHide()
+  afterDrag.callback()
+  ok('倍速面板打开时保持控制栏', page.controlsVisible && pending.size === 0)
+  page.closeSheet()
+  page.scheduleControlsHide()
+  const whenIdle = pending.get(seq)
+  pending.delete(seq)
+  whenIdle.callback()
+  ok('计时结束同时收起界面并通知原生播放器', !page.controlsVisible && sent.join() === 'false')
+  page.showControls()
+  page.scheduleControlsHide()
+  ok('底部入口重新打开后再次计时', page.controlsVisible && sent.join() === 'false,true' && pending.has(seq))
+  page.playing = false
+  page.scheduleControlsHide()
+  ok('暂停播放时控制栏留在屏幕上', page.controlsVisible && pending.size === 0)
+  page.playing = true
+  page.scheduleControlsHide()
+  const onExit = pending.get(seq)
+  await page.teardown()
+  onExit.callback()
+  ok('退出时清除计时器，旧回调不再触发', pending.size === 0 && sent.join() === 'false,true')
 }
 
 function testResolve() {
@@ -363,7 +539,7 @@ function testCommandBuilderIsPure() {
   ok('命令构造是纯函数（两次一致）', a === b)
 }
 
-testProbe().then(testResolve).then(function () {
+testProbe().then(testResolve).then(testBackendSelection).then(testFirmwareControls).then(testViewportDispatch).then(testVideoRecovery).then(testControlsIdle).then(function () {
   testCommandBuilder()
   testCommandBuilderIsPure()
 }).then(function () {

@@ -4,6 +4,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Video/VideoBridge.hpp"
+#include "Video/VideoGeometry.hpp"
+#include "Media/AudioOutput.hpp"
+#include "nlohmann/json.hpp"
 
 #include <dlfcn.h>
 
@@ -12,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <mutex>
 #include <vector>
 
@@ -58,20 +62,22 @@ namespace
     using GstCapsGetStructure = void *(*)(const void *, unsigned int);
     using GstStructureGetInt = int (*)(const void *, const char *, int *);
     using GstCapsUnref = void (*)(void *);
+    using GstCapsFromString = void *(*)(const char *);
     /* 元件能力探测：factory_find 找到就说明插件在，metadata 拿长名字，unref 归还 */
     using GstFactoryFind = void *(*)(const char *);
     using GstFactoryMetadata = const char *(*)(void *, const char *);
     using GstVersionString = const char *(*)(void);
     using GObjectSet = void (*)(void *, const char *, ...);
+    using GObjectGet = void (*)(void *, const char *, ...);
     using GFree = void (*)(void *);
     /* —— CloudBrowser 那条路要用的额外符号（全部可选） —— */
     using GstContextNew = void *(*)(const char *, int);
     using GstContextStructure = void *(*)(void *);
     using GstStructureSet = void (*)(void *, const char *, ...);
-    using GstElementSetContext = int (*)(void *, void *);
+    using GstElementSetContext = void (*)(void *, void *);
     using GstContextUnref = void (*)(void *);
     using GstVideoOverlaySetWindowHandle = void (*)(void *, unsigned long);
-    using GstVideoOverlaySetRect = void (*)(void *, int, int, int, int);
+    using GstVideoOverlaySetRect = int (*)(void *, int, int, int, int);
     using GstVideoOverlayPrepare = void (*)(void *);
     /* 按「属性字符串」赋值的通用入口。
        kmssink 的 render-rectangle 是 GstValueArray，`g_object_set` 只能按类型传，
@@ -109,11 +115,13 @@ namespace
         GstCapsGetStructure capsGetStructure = nullptr;
         GstStructureGetInt structureGetInt = nullptr;
         GstCapsUnref capsUnref = nullptr;
+        GstCapsFromString capsFromString = nullptr;
         GstFactoryFind factoryFind = nullptr;
         GstFactoryMetadata factoryMetadata = nullptr;
         GstVersionString versionString = nullptr;
         GObjectSet objectSet = nullptr;
-        GFree gfree = nullptr;
+        GObjectGet objectGet = nullptr;
+        GFree errorFree = nullptr;
         /* 给 GstValueArray 属性赋值用（kmssink 的 render-rectangle） */
         GstUtilSetObjectArg utilSetObjectArg = nullptr;
 
@@ -127,6 +135,7 @@ namespace
         GstVideoOverlaySetWindowHandle overlaySetWindow = nullptr;
         GstVideoOverlaySetRect overlaySetRect = nullptr;
         GstVideoOverlayPrepare overlayPrepare = nullptr;
+        GstVideoOverlayPrepare overlayExpose = nullptr;
     };
 
     GstApi &api()
@@ -170,8 +179,9 @@ namespace
         if (gst == nullptr)
         {
             a.failed = true;
+            const char *detail = dlerror();
             a.error = std::string("dlopen libgstreamer-1.0.so.0 失败: ") +
-                      (dlerror() != nullptr ? dlerror() : "unknown");
+                      (detail != nullptr ? detail : "unknown");
             if (error != nullptr)
                 *error = a.error;
             return false;
@@ -206,11 +216,12 @@ namespace
             resolve(gst, "gst_caps_unref", &a.capsUnref, false, nullptr);
         capsOk = (a.capsUnref != nullptr) && capsOk;
         a.capsReady = capsOk;
+        resolve(gst, "gst_caps_from_string", &a.capsFromString, false, nullptr);
 
         /* 几何属性是「有就设、没有就算」——不是硬依赖 */
         resolve(gobj, "g_object_set", &a.objectSet, false, nullptr);
-        if (glib != nullptr)
-            resolve(glib, "g_free", &a.gfree, false, nullptr);
+        resolve(gobj, "g_object_get", &a.objectGet, false, nullptr);
+        ok = resolve(glib, "g_error_free", &a.errorFree, true, &why) && ok;
 
         /* CloudBrowser 那条路：把宿主的 wl_display 作为 GstContext 交给 waylandsink，
            再用 GstVideoOverlay 把宿主主表面当窗口句柄递给它。三个环节全是可选的，
@@ -227,6 +238,7 @@ namespace
         {
             resolve(gstvideo, "gst_video_overlay_set_window_handle", &a.overlaySetWindow, false, nullptr);
             resolve(gstvideo, "gst_video_overlay_set_render_rectangle", &a.overlaySetRect, false, nullptr);
+            resolve(gstvideo, "gst_video_overlay_expose", &a.overlayExpose, false, nullptr);
             resolve(gstvideo, "gst_video_overlay_prepare_window_handle", &a.overlayPrepare, false, nullptr);
         }
 
@@ -419,7 +431,7 @@ void VideoBridge::fitRect(int screenW, int screenH, int videoW, int videoH, bool
     const int screen = screenW > 0 ? screenW : 800;
     const int sh = screenH > 0 ? screenH : 254;
     /* 控制栏高度沿用 JS 侧老的 RECT_WITHBAR 口径：屏高的 26%，最少 24px */
-    const int barH = bar ? std::max(24, (sh * 26 + 50) / 100) : 0;
+    const int barH = (sh * (bar ? 26 : 10) + 50) / 100;
     const int areaW = screen;
     const int areaH = std::max(24, sh - barH);
 
@@ -465,27 +477,146 @@ bool VideoBridge::applyRectLocked(int x, int y, int w, int h)
         return false;
     if (sinkKind_ == 1)
     {
-        /* KMS 平面：render-rectangle="x,y,w,h"。`g_object_set` 传不了数组，
-           所以走 gst_util_set_object_arg（属性字符串）。拿不到这个符号就
-           保持起播时的矩形 —— 画面位置不对，但绝不崩。 */
-        if (a.utilSetObjectArg != nullptr)
+        auto rect = VideoGeometry::outputRect({x, y + alignmentY_, last_.rectW, last_.rectH},
+            last_.screenW, last_.screenH, displayRotation_, displayX_, displayY_);
+        rect.x &= ~1;
+        rect.y &= ~1;
+        rect.w = std::max(2, rect.w & ~1);
+        rect.h = std::max(2, rect.h & ~1);
+        if (displayW_ >= rect.w) rect.x = std::max(0, std::min(rect.x, (displayW_ - rect.w) & ~1));
+        if (displayH_ >= rect.h) rect.y = std::max(0, std::min(rect.y, (displayH_ - rect.h) & ~1));
+        if (panelScalerAvailable_ && a.objectGet != nullptr)
         {
-            const std::string rect = std::to_string(last_.rectX) + "," +
-                                     std::to_string(last_.rectY) + "," +
-                                     std::to_string(last_.rectW) + "," +
-                                     std::to_string(last_.rectH);
-            a.utilSetObjectArg(sink, "render-rectangle", rect.c_str());
+            int canScale = 1;
+            a.objectGet(sink, "can-scale", &canScale, nullptr);
+            const int width = std::max(2, rect.w & ~1);
+            const int height = std::max(2, rect.h & ~1);
+            const bool rotated = displayRotation_ == 90 || displayRotation_ == 270;
+            const bool x3sViewport = last_.screenW == 800 && last_.screenH == 254;
+            const bool bufferMustFit = rotated ? panelFlipAvailable_ : !canScale || x3sViewport;
+            if (bufferMustFit && (width != outputBufferW_ || height != outputBufferH_))
+            {
+                void *filter = a.binGetByName(pipeline_, "viewportsize");
+                if (filter != nullptr)
+                {
+                    const auto spec = "video/x-raw,width=" + num(width) + ",height=" + num(height);
+                    void *caps = a.capsFromString(spec.c_str());
+                    if (caps != nullptr)
+                    {
+                        a.objectSet(filter, "caps", caps, nullptr);
+                        a.capsUnref(caps);
+                        outputBufferW_ = width;
+                        outputBufferH_ = height;
+                    }
+                    a.unref(filter);
+                }
+            }
         }
+        bool applied = false;
+        if (a.overlaySetRect != nullptr)
+            applied = a.overlaySetRect(sink, rect.x, rect.y, rect.w, rect.h) != 0;
+        if (!applied && a.utilSetObjectArg != nullptr)
+        {
+            const std::string value = "<" + num(rect.x) + "," + num(rect.y) + "," +
+                                      num(rect.w) + "," + num(rect.h) + ">";
+            a.utilSetObjectArg(sink, "render-rectangle", value.c_str());
+            applied = true;
+        }
+        if (applied && state_ == GST_STATE_PAUSED_ && a.overlayExpose != nullptr)
+            a.overlayExpose(sink);
         a.unref(sink);
-        return true;
+        return applied;
     }
-    /* waylandsink 认 window-width / window-height；贴宿主表面时还要挪子表面。 */
-    if (a.objectSet != nullptr)
-        a.objectSet(sink, "window-width", last_.rectW, "window-height", last_.rectH, nullptr);
+    bool applied = false;
     if (last_.hostSurface && a.overlaySetRect != nullptr)
-        a.overlaySetRect(sink, last_.rectX, last_.rectY, last_.rectW, last_.rectH);
+        applied = a.overlaySetRect(sink, x, y + alignmentY_, last_.rectW, last_.rectH) != 0;
+    else if (a.objectSet != nullptr)
+    {
+        a.objectSet(sink, "window-width", last_.rectW, "window-height", last_.rectH, nullptr);
+        applied = true;
+    }
+    if (applied && last_.hostSurface && state_ == GST_STATE_PAUSED_ && a.overlayExpose != nullptr)
+        a.overlayExpose(sink);
     a.unref(sink);
-    return true;
+    return applied;
+}
+
+void VideoBridge::configureOutputLocked()
+{
+    GstApi &a = api();
+    if (sinkKind_ != 1 || a.objectGet == nullptr) return;
+    void *sink = a.binGetByName(pipeline_, "videosink");
+    if (sink == nullptr) return;
+    int width = 0, height = 0;
+    a.objectGet(sink, "display-width", &width, "display-height", &height, nullptr);
+    a.unref(sink);
+    if (width <= 0 || height <= 0) return;
+    displayW_ = width;
+    displayH_ = height;
+
+    // DRM reports physical axes. Wayland uses coordinates relative to its parent surface.
+    const bool portrait = width < height && last_.screenW > last_.screenH;
+    displayRotation_ = portrait ? (screenDirection_ == 90 ? 90 : 270) :
+                       (screenDirection_ == 180 ? 180 : 0);
+    const int extraX = std::max(0, width - (portrait ? last_.screenH : last_.screenW));
+    const int extraY = std::max(0, height - (portrait ? last_.screenW : last_.screenH));
+    const int x = portrait ? screenOffsetY_ : screenOffsetX_;
+    const int y = portrait ? screenOffsetX_ : screenOffsetY_;
+    displayX_ = x >= 0 ? std::min(x, extraX) : extraX / 2;
+    displayY_ = y >= 0 ? std::min(y, extraY) : extraY / 2;
+    if (panelFlipAvailable_ && displayRotation_ != 0)
+    {
+        void *flip = a.binGetByName(pipeline_, "panelrotate");
+        if (flip != nullptr)
+        {
+            const char *method = displayRotation_ == 270 ? "counterclockwise" :
+                                 displayRotation_ == 90 ? "clockwise" : "rotate-180";
+            a.utilSetObjectArg(flip, "method", method);
+            a.unref(flip);
+        }
+    }
+}
+
+bool VideoBridge::applyViewportLocked()
+{
+    int x, y, w, h;
+    fitRect(last_.screenW, last_.screenH, 0, 0, last_.controls, &x, &y, &w, &h);
+    if (videoW_ <= 0 || videoH_ <= 0)
+        return applyRectLocked(x, y, w, h);
+    const auto view = VideoGeometry::fit(w, h, videoW_, videoH_, zoom_, panX_, panY_);
+    GstApi &a = api();
+    if (cropAvailable_ && (view.left != cropLeft_ || view.right != cropRight_ ||
+                           view.top != cropTop_ || view.bottom != cropBottom_))
+    {
+        void *crop = a.binGetByName(pipeline_, "viewportcrop");
+        if (crop == nullptr) return false;
+        a.objectSet(crop, "left", view.left, "right", view.right, "top", view.top, "bottom", view.bottom, nullptr);
+        a.unref(crop);
+        cropLeft_ = view.left;
+        cropRight_ = view.right;
+        cropTop_ = view.top;
+        cropBottom_ = view.bottom;
+    }
+    return applyRectLocked(view.target.x, view.target.y, view.target.w, view.target.h);
+}
+
+bool VideoBridge::setViewport(double zoom, double x, double y)
+{
+    std::lock_guard<std::recursive_mutex> lock(guard());
+    if (pipeline_ == nullptr || !cropAvailable_ || (sinkKind_ != 1 && !last_.hostSurface) ||
+        videoW_ <= 0 || videoH_ <= 0 || !std::isfinite(zoom) || !std::isfinite(x) || !std::isfinite(y))
+        return false;
+    zoom_ = std::max(1.0, std::min(4.0, zoom));
+    panX_ = std::max(-4.0, std::min(4.0, x));
+    panY_ = std::max(-4.0, std::min(4.0, y));
+    return applyViewportLocked();
+}
+
+bool VideoBridge::setAlignment(int y)
+{
+    std::lock_guard<std::recursive_mutex> lock(guard());
+    alignmentY_ = std::max(-127, std::min(127, y));
+    return pipeline_ != nullptr && applyViewportLocked();
 }
 
 bool VideoBridge::setView(int x, int y, int w, int h)
@@ -505,9 +636,11 @@ bool VideoBridge::setControls(bool visible)
         std::lock_guard<std::recursive_mutex> lock(guard());
         controlsVisible_.store(visible);
         last_.controls = visible;
-        fitRect(last_.screenW, last_.screenH, videoW_, videoH_, visible, &x, &y, &w, &h);
         if (pipeline_ != nullptr)
-            ok = applyRectLocked(x, y, w, h);
+        {
+            ok = applyViewportLocked();
+            x = last_.rectX; y = last_.rectY; w = last_.rectW; h = last_.rectH;
+        }
         /* 下一拍立刻推一次位置，界面不用等满 250ms */
         lastPubMs_ = -1;
         if (visible)
@@ -568,9 +701,8 @@ void VideoBridge::tickerLoop()
                 std::lock_guard<std::recursive_mutex> lock(guard());
                 if (!rectFitted_.load() && pipeline_ != nullptr)
                 {
-                    fitRect(last_.screenW, last_.screenH, videoW_, videoH_,
-                            controlsVisible_.load(), &x, &y, &w, &h);
-                    applyRectLocked(x, y, w, h);
+                    applyViewportLocked();
+                    x = last_.rectX; y = last_.rectY; w = last_.rectW; h = last_.rectH;
                     rectFitted_.store(true);
                     fitted = true;
                 }
@@ -659,28 +791,32 @@ std::string VideoBridge::capabilities()
  * `gst_bin_get_by_name()` 找到它改窗口尺寸。
  */
 std::string VideoBridge::buildPipeline(const std::string &path, int variant,
-                                       const VideoOptions &options, const std::string &sink)
+                                       const std::string &sink, const std::string &audioSink)
 {
     const std::string file = quote(path);
+    std::string output;
+    // videobox writes a new frame. The Rockchip sink can misread videocrop's
+    // crop metadata/stride, which turns a zoomed NV12 picture red.
+    if (cropAvailable_) output += "video/x-raw,format=I420 ! videobox name=viewportcrop ! ";
+    if (panelFlipAvailable_) output += "videoflip name=panelrotate ! ";
+    if (panelScalerAvailable_) output += "videoscale ! capsfilter name=viewportsize ! ";
+    if (cropAvailable_) output += "videoconvert ! video/x-raw,format=NV12 ! ";
+    output += sink;
     std::string video;
     if (variant == 0)
     {
-        video = "d. ! queue ! h264parse ! mppvideodec ! videoconvert ! " + sink;
+        video = "d. ! queue ! h264parse ! mppvideodec ! videoconvert ! " + output;
     }
     else if (variant == 1)
     {
-        video = "d. ! queue ! h265parse ! mppvideodec ! videoconvert ! " + sink;
+        video = "d. ! queue ! h265parse ! mppvideodec ! videoconvert ! " + output;
     }
     else
     {
-        video = "d. ! queue ! videoconvert ! " + sink;
+        video = "d. ! queue ! videoconvert ! " + output;
     }
 
     /* 音频分支：qtdemux 有音轨时才有数据，没有也不影响视频 */
-    GstApi &a = api();
-    std::string audioSink = "autoaudiosink";
-    if (a.factoryFind != nullptr && !hasElement("autoaudiosink"))
-        audioSink = hasElement("alsasink") ? "alsasink" : "fakesink";
     const std::string audio =
         "d. ! queue ! decodebin ! audioconvert ! audioresample ! " + audioSink;
 
@@ -690,7 +826,6 @@ std::string VideoBridge::buildPipeline(const std::string &path, int variant,
     }
     /* 通用形态：一个 decodebin 同时出音频和视频两条分支 */
     return "filesrc location=" + file + " ! decodebin name=d " + video + " " + audio;
-    (void)options;
 }
 
 /**
@@ -720,6 +855,7 @@ bool VideoBridge::attachHostSurface(void *sink, const VideoOptions &options)
         return false;
     }
 
+    bool sharedDisplay = false;
     if (a.contextNew != nullptr && a.contextStructure != nullptr &&
         a.structureSet != nullptr && a.elementSetContext != nullptr)
     {
@@ -733,14 +869,20 @@ bool VideoBridge::attachHostSurface(void *sink, const VideoOptions &options)
                 continue;
             void *structure = a.contextStructure(context);
             if (structure != nullptr)
+            {
                 a.structureSet(structure, "handle", static_cast<unsigned long>(G_TYPE_POINTER_VALUE),
                                display, nullptr);
-            a.elementSetContext(sink, context);
+                a.elementSetContext(sink, context);
+                sharedDisplay = true;
+            }
             if (a.contextUnref != nullptr)
                 a.contextUnref(context);
+            else if (a.capsUnref != nullptr)
+                a.capsUnref(context);
         }
     }
 
+    if (!sharedDisplay) return false;
     a.overlaySetWindow(sink, reinterpret_cast<unsigned long>(surface));
     if (a.overlaySetRect != nullptr)
         a.overlaySetRect(sink, options.rectX, options.rectY,
@@ -803,8 +945,43 @@ bool VideoBridge::play(const VideoOptions &options, VideoStatus *out)
 
     teardownLocked();
     last_ = options;
+    alignmentY_ = std::max(-127, std::min(127, options.alignmentY));
+    zoom_ = 1;
+    panX_ = panY_ = 0;
+    cropLeft_ = cropRight_ = cropTop_ = cropBottom_ = 0;
+    outputBufferW_ = outputBufferH_ = 0;
+    displayRotation_ = displayX_ = displayY_ = screenDirection_ = 0;
+    displayW_ = displayH_ = 0;
+    screenOffsetX_ = screenOffsetY_ = -1;
+
+    std::ifstream config("/etc/miniapp/resources/cfg.json", std::ios::binary);
+    if (config)
+    {
+        const auto root = nlohmann::json::parse(config, nullptr, false);
+        if (root.is_object() && root.contains("screen") && root["screen"].is_object())
+        {
+            const auto &screen = root["screen"];
+            const auto read = [&screen](const char *key, int fallback) {
+                return screen.contains(key) && screen[key].is_number_integer()
+                     ? screen[key].get<int>() : fallback;
+            };
+            const int rawWidth = read("width", 0), rawHeight = read("height", 0);
+            const int width = std::max(rawWidth, rawHeight), height = std::min(rawWidth, rawHeight);
+            if (height >= 100 && width >= height * 2 && width <= 4096)
+            {
+                last_.screenW = width;
+                last_.screenH = height;
+                fitRect(width, height, 0, 0, options.controls,
+                        &last_.rectX, &last_.rectY, &last_.rectW, &last_.rectH);
+            }
+            screenDirection_ = read("direction", 0);
+            screenOffsetX_ = read("xoffset", -1);
+            screenOffsetY_ = read("yoffset", -1);
+        }
+    }
 
     GstApi &a = api();
+    cropAvailable_ = a.objectSet != nullptr && a.factoryFind != nullptr && hasElement("videobox");
     static const char *names[3] = {"explicit-h264", "explicit-hevc", "explicit-generic"};
     std::string lastError = "三种管道都没起来";
 
@@ -832,32 +1009,17 @@ bool VideoBridge::play(const VideoOptions &options, VideoStatus *out)
     sinkKind_ = 0;
     std::string sink;
 
-    /* KMS 平面的矩形在**起播串里**给定：kmssink 是建管道时读 render-rectangle 的，
-       起播后再用 gst_util_set_object_arg 改（见 applyRectLocked）。 */
-    const auto kmsRectString = [&options]() {
-        const int x = options.rectX;
-        const int y = options.rectY;
-        const int w = options.rectW > 0 ? options.rectW : options.screenW;
-        const int h = options.rectH > 0 ? options.rectH : options.screenH;
-        return std::string("kmssink name=videosink render-rectangle=\"") +
-               std::to_string(x) + "," + std::to_string(y) + "," +
-               std::to_string(w) + "," + std::to_string(h) + "\"";
-    };
-
     if (mode == 3)
     {
         /* 独立窗口：明确不是「应用内」，只作为「先让用户看到画面」的兜底 */
         if (hasElement("waylandsink"))
             sink = "waylandsink name=videosink sync=false";
-        else if (hasElement("kmssink"))
-        {
-            sink = kmsRectString();
-            sinkKind_ = 1;
-        }
         else
         {
-            sink = "fakesink name=videosink sync=false";
-            sinkKind_ = 2;
+            error_ = "独立窗口需要 waylandsink，当前固件未提供";
+            if (out != nullptr)
+                out->error = error_;
+            return false;
         }
         hostNote_ = "独立窗口模式（画面不在应用界面里）";
     }
@@ -870,7 +1032,7 @@ bool VideoBridge::play(const VideoOptions &options, VideoStatus *out)
                 out->error = error_;
             return false;
         }
-        sink = kmsRectString();
+        sink = "kmssink name=videosink";
         sinkKind_ = 1;
         hostNote_ = "KMS 平面模式（画面由硬件平面直接输出）";
     }
@@ -904,7 +1066,7 @@ bool VideoBridge::play(const VideoOptions &options, VideoStatus *out)
         }
         else if (hasElement("kmssink"))
         {
-            sink = kmsRectString();
+            sink = "kmssink name=videosink";
             sinkKind_ = 1;
             hostNote_ += "；改用 KMS 平面";
         }
@@ -917,6 +1079,12 @@ bool VideoBridge::play(const VideoOptions &options, VideoStatus *out)
             return false;
         }
     }
+
+    panelFlipAvailable_ = sinkKind_ == 1 && a.utilSetObjectArg != nullptr &&
+                          a.factoryFind != nullptr && hasElement("videoflip");
+    panelScalerAvailable_ = sinkKind_ == 1 && a.objectSet != nullptr &&
+                            a.capsFromString != nullptr && a.capsUnref != nullptr &&
+                            a.factoryFind != nullptr && hasElement("videoscale") && hasElement("capsfilter");
 
     std::vector<int> variants;
     if (a.factoryFind == nullptr)
@@ -943,23 +1111,30 @@ bool VideoBridge::play(const VideoOptions &options, VideoStatus *out)
         }
     }
 
-    for (size_t index = 0; index < variants.size(); index++)
+    const std::string defaultAudio = a.factoryFind == nullptr || hasElement("autoaudiosink")
+        ? "autoaudiosink" : hasElement("alsasink") ? "alsasink" : "fakesink";
+    const auto &device = options.audioDevice;
+    std::vector<std::string> audioSinks;
+    if (!device.empty() && hasElement("alsasink"))
     {
-        const int variant = variants[index];
-        const std::string text = buildPipeline(options.path, variant, options, sink);
+        const std::string format = AudioOutput::isBluetoothDeviceName(device)
+            ? "audio/x-raw,format=S16LE,rate=48000,channels=2 ! " : "";
+        audioSinks.push_back(format + "alsasink device=" + quote(device));
+    }
+    audioSinks.push_back(defaultAudio);
+    for (size_t index = 0; index < audioSinks.size() * variants.size(); index++)
+    {
+        const auto &audioSink = audioSinks[index / variants.size()];
+        const int variant = variants[index % variants.size()];
+        const std::string text = buildPipeline(options.path, variant, sink, audioSink);
         void *error = nullptr;
         void *pipeline = a.parseLaunch(text.c_str(), &error);
-        if (pipeline == nullptr)
+        if (pipeline == nullptr || error != nullptr)
         {
-            if (error != nullptr && a.gfree != nullptr)
-            {
-                /* GError 的第一个字段就是 message（char*），这里只借来拼一句日志：
-                   不依赖 glib 的字段布局，是因为我们只要一句能看懂的话。 */
-                const char *message = *reinterpret_cast<const char *const *>(error);
-                if (message != nullptr)
-                    lastError = std::string(names[variant]) + ": " + message;
-                a.gfree(error);
-            }
+            // gst_parse_launch may return a partial pipeline together with GError.
+            if (pipeline != nullptr) a.unref(pipeline);
+            if (error != nullptr) a.errorFree(error);
+            lastError = std::string(names[variant]) + ": 管道解析失败";
             continue;
         }
 
@@ -972,8 +1147,8 @@ bool VideoBridge::play(const VideoOptions &options, VideoStatus *out)
             if (sinkElement != nullptr)
             {
                 if (hostMode)
-                    attached = attachHostSurface(sinkElement, options);
-                if (a.objectSet != nullptr)
+                    attached = attachHostSurface(sinkElement, last_);
+                if (sinkKind_ == 0 && !hostMode && a.objectSet != nullptr)
                 {
                     /* 属性不存在时 GLib 只会打一条警告、不会崩 —— 这就是「有就设」 */
                     a.objectSet(sinkElement, "window-width",
@@ -985,6 +1160,12 @@ bool VideoBridge::play(const VideoOptions &options, VideoStatus *out)
             }
         }
 
+        if (hostMode && !attached)
+        {
+            lastError = "未能绑定宿主视频表面";
+            a.unref(pipeline);
+            continue;
+        }
         a.setState(pipeline, GST_STATE_PLAYING_);
         int current = 0;
         const int changed = a.getState(pipeline, &current, nullptr, 3ULL * 1000ULL * 1000ULL * 1000ULL);
@@ -997,7 +1178,9 @@ bool VideoBridge::play(const VideoOptions &options, VideoStatus *out)
         }
 
         pipeline_ = pipeline;
+        last_.hostSurface = attached;
         state_ = GST_STATE_PLAYING_;
+        configureOutputLocked();
         backend_ = names[variant];
         if (attached)
             backend_ += "@host";
@@ -1022,12 +1205,7 @@ bool VideoBridge::play(const VideoOptions &options, VideoStatus *out)
         rectFitted_.store(false);
         if (videoW_ > 0 && videoH_ > 0)
         {
-            int x = 0;
-            int y = 0;
-            int w = 0;
-            int h = 0;
-            fitRect(options.screenW, options.screenH, videoW_, videoH_, options.controls, &x, &y, &w, &h);
-            applyRectLocked(x, y, w, h);
+            applyViewportLocked();
             rectFitted_.store(true);
         }
         /* 进 play() 时已经 stopTicker() 过，ticker_ 不可 join，这里起线程不会死锁 */
@@ -1164,7 +1342,10 @@ void VideoBridge::refreshGeometryLocked()
     GstApi &a = api();
     if (pipeline_ == nullptr || !a.capsReady || a.binGetByName == nullptr || a.getStaticPad == nullptr)
         return;
-    void *sink = a.binGetByName(pipeline_, "videosink");
+    // Read the incoming frame size before any gesture crop.
+    const char *sizeElement = cropAvailable_ ? "viewportcrop" : panelFlipAvailable_ ? "panelrotate" :
+                              panelScalerAvailable_ ? "viewportsize" : "videosink";
+    void *sink = a.binGetByName(pipeline_, sizeElement);
     if (sink == nullptr)
         return;
     void *pad = a.getStaticPad(sink, "sink");

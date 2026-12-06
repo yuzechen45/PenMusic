@@ -510,6 +510,19 @@ console.log('用例 12：逐字开关与稳定节点结构')
   ok('非布尔真值不能启用', p.rows.every(r => !r.pieces))
 }
 
+{
+  const p = panel()
+  p.lines = wordLines()
+  p.index = 3
+  p.wordLiftEnabled = true
+  const lifted = p.rows
+  ok('新版独立生效，仅当前行拆字且普通 LRC 有时间片', lifted.filter(row => row.pieces).length === 1 &&
+    lifted[3].pieces[0].startTime === p.lines[3].time)
+  p.wordLiftEnabled = false
+  ok('开关不改变译文与滚动高度', p.rows.every((row, i) => row.trans === lifted[i].trans && row.height === lifted[i].height))
+  ok('关闭新版恢复原整行模式', p.rows.every(row => !row.pieces))
+}
+
 console.log('用例 13：拆字、空白与排版指纹')
 {
   const p = panel()

@@ -28,6 +28,37 @@ function ok(label, cond, extra) {
 const VN_FILE = path.join(__dirname, '..', 'ui', 'src', 'services', 'videoNative.js')
 const VN_SRC = fs.readFileSync(VN_FILE, 'utf8')
 
+function testGestures() {
+  const util = (name) => fs.readFileSync(path.join(__dirname, '../ui/src/utils/', name + '.js'), 'utf8')
+  const scope = { module: { exports: {} } }
+  vm.runInNewContext((util('touch') + '\n' + util('videoGesture')).replace(/export function/g, 'function') +
+    '\nmodule.exports = { touchPoints, createVideoGesture };', scope)
+  const { touchPoints, createVideoGesture } = scope.module.exports
+  const event = { detail: { touches: [
+    { pageX: 300, pageY: 80, identifier: 1 },
+    { pageX: 500, pageY: 80, identifier: 2 }
+  ], changedTouches: [{ pageX: 500, pageY: 80 }] } }
+  const points = touchPoints(event)
+  ok('读取固件嵌套的两个触点，优先完整列表', points.length === 2 && points[1].id === 2)
+  ok('抬手仅使用留下的触点',
+    touchPoints({ touches: [], changedTouches: event.detail.touches }, true).length === 0)
+  const area = { w: 800, h: 200, videoW: 1920, videoH: 1080 }
+  const gesture = createVideoGesture()
+  gesture.begin(points)
+  const enlarged = gesture.move([{ x: 200, y: 80 }, { x: 600, y: 80 }], area)
+  ok('双指展开 2×，缩放锚点跟随两指中点', enlarged.zoom === 2 && enlarged.x === 0 && enlarged.y === 0.1)
+  const remaining = [{ x: 600, y: 80, id: 2 }]
+  ok('松一根手指仍属于缩放手势', gesture.end(remaining))
+  const panned = gesture.move([{ x: 630, y: 100, id: 2 }], area)
+  ok('单指从剩余触点继续平移，缩放倍率不跳动', panned.zoom === 2 &&
+    Math.abs(panned.x - 30 / 800) < 0.001 && Math.abs(panned.y - 0.2) < 0.001)
+  const clamped = gesture.move([{ x: 1600, y: -1000, id: 2 }], area)
+  ok('平移受视频边缘约束', clamped.x < 0.06 && clamped.y === -0.5)
+  gesture.end([])
+  gesture.begin(remaining)
+  ok('短按不会被认作平移', gesture.move([{ x: 601, y: 81, id: 2 }], area) === null && !gesture.end([]))
+}
+
 /**
  * 载入桥。
  * @param {Object|null} nativeModule 假的 `import('video')` 返回值（null = 模块不存在）
@@ -36,18 +67,12 @@ const VN_SRC = fs.readFileSync(VN_FILE, 'utf8')
 function loadBridge(nativeModule, layout) {
   let js = VN_SRC
     .replace(/^import[\s\S]*?from\s+['"][^'"]+['"]\s*$/gm, '')
-    .replace(/^export\s+default\s+\{[\s\S]*?\}\s*$/m, '')
+    .replace(/^export\s+default\s+/m, 'module.exports = ')
     .replace(/\bexport\s+(async\s+function|function|const|let|var|class)\b/g, '$1')
     /* 把真实的动态 import 换成注入的桩：vm 里没有 import 回调 */
     .replace('await import(/* @vite-ignore */ name)', 'await loadNativeStub(name)')
 
-  js += '\nmodule.exports = {' +
-    ' available, play, pause, resume, stop, seek, setRate, setVolume, setView,' +
-    ' position, duration, status, waitFirstFrame, playUrlCandidates,' +
-    ' orderByHostHealth, markHostBad, isHostBad, badHostList, clearBadHosts,' +
-    ' lastError, resetProbe, capabilities, setControls, info, on, off,' +
-    ' SCREEN_W, SCREEN_H, RECT_FULL, RECT_WITHBAR,' +
-    ' SINK_MODES, normalizeSinkMode, sinkModeLabel };\n'
+  js += '\nObject.assign(module.exports, { resetProbe, clearBadHosts });\n'
 
   const sandbox = {
     module: { exports: {} },
@@ -127,6 +152,10 @@ function makeNative(overrides) {
     setView: function (x, y, w, h) {
       mod.calls.push({ name: 'setView', rect: { rectX: Number(x), rectY: Number(y), rectW: Number(w), rectH: Number(h) } })
       return Promise.resolve({ ok: true })
+    },
+    setViewport: function (zoom, x, y) {
+      mod.calls.push({ name: 'setViewport', args: [zoom, x, y] })
+      return Promise.resolve(true)
     },
     getPosition: function () { return Promise.resolve({ ms: 4200 }) },
     getDuration: function () { return Promise.resolve({ ms: 30000 }) },
@@ -380,9 +409,9 @@ console.log('五、视频页的三条纪律（用 grep 钉住，防止「顺手�
 {
   const page = fs.readFileSync(path.join(__dirname, '..', 'ui', 'src', 'pages', 'video', 'video.vue'), 'utf8')
 
-  ok('画面区是透明点击区（vfb）而不是 <video> 组件',
-    page.indexOf('class="vfb"') >= 0 && page.indexOf('<video') < 0)
-  ok('点画面唤出/收起控制栏', /@click="toggleControls"/.test(page))
+  ok('原生画面留出 hole，固件组件只在单独后端挂载',
+    page.includes('<hole class="v-hole"') && page.includes('<firmware-video v-if="kernel === \'element\'"'))
+  ok('轻点切换控制栏，滑动后屏蔽合成点击', /@click="onVideoTap"/.test(page) && /_ignoreVideoClickUntil/.test(page))
   ok('控制栏用 setControls 收缩画面（矩形由内核自己算，JS 不再传几何）',
     /videoNative\.setControls\(/.test(page) && /setView\(/.test(page) === false)
   ok('进度读数先写非响应式字段（控制栏隐藏时不重绘）',
@@ -391,9 +420,9 @@ console.log('五、视频页的三条纪律（用 grep 钉住，防止「顺手�
   ok('换候选前先 stop 再等 350ms（否则 ok 但黑屏）',
     /videoNative\.stop\(\)/.test(page) && /sleep\(350\)/.test(page))
   ok('软失败会把主机拉黑', /markHostBad\(/.test(page))
-  ok('整轮有总预算（不是无限重试）', /budget/.test(page))
+  ok('按实际经过时间限制重试', /Date\.now\(\) < deadline/.test(page))
   ok('离开页面会 stop（旧版退出页面还在放）',
-    /beforeDestroy\(\)[\s\S]{0,200}teardown\(\)/.test(page) &&
+    /beforeDestroy\(\)[\s\S]{0,400}this\.teardown\(\)/.test(page) &&
     /async teardown\(\)[\s\S]{0,300}videoNative\.stop\(\)/.test(page))
   ok('没有原生模块时走系统播放器（gstPlayer）并保留「只播声音」',
     /gstPlayer/.test(page) && /playAudioOnly/.test(page))
@@ -402,7 +431,7 @@ console.log('五、视频页的三条纪律（用 grep 钉住，防止「顺手�
   ok('暂停/继续/停止/改大小四个控制都在页面上',
     /onPlayPause/.test(page) && /onStopVideo/.test(page) && /onSizePicked/.test(page))
   ok('离开页面会停掉 gst 进程（独立进程，不停会一直在后台出声）',
-    /beforeDestroy\(\)[\s\S]{0,300}gstPlayer\.stop\(\)/.test(page))
+    /async teardown\(\)[\s\S]{0,500}gstPlayer\.stop\(\)/.test(page))
 }
 
 /* ================================================================== */
@@ -627,6 +656,13 @@ console.log('九、事件推送与控制栏（不再轮询）')
 async function testPushModel() {
   {
     const native = makeNative()
+    const bridge = loadBridge(native)
+    const result = await bridge.setViewport({ zoom: 2.5, x: -0.2, y: 0.25 })
+    ok('缩放和平移通过实际导出桥按原数值送入 JSAPI', result.ok &&
+      JSON.stringify(native.calls[0].args) === '["2.5","-0.2","0.25"]')
+  }
+  {
+    const native = makeNative()
     const b = loadBridge(native)
     await b.play({ path: '/x.mp4', controls: false, hostSurface: true })
     const call = native.calls.filter((c) => c.name === 'play')[0]
@@ -800,10 +836,10 @@ async function testSinkMode() {
   ok('视频页从设置读 videoSink 并收敛', /normalizeSinkMode\(settings\.videoSink\)/.test(page))
   ok('控制栏有「换显示方式」的入口', /openSinkSheet/.test(page) && /sheet === 'sink'/.test(page))
   ok('换方式后会重起（只改设置不重起等于没生效）',
-    /onSinkPicked[\s\S]{0,600}videoNative\.stop\(\)[\s\S]{0,200}startPlay\(\)/.test(page))
+    /await videoNative\.stop\(\)[\s\S]{0,200}await this\.startPlay\(\)/.test(page))
 
   const settings = fs.readFileSync(path.join(__dirname, '..', 'ui', 'src', 'pages', 'settings', 'settings.vue'), 'utf8')
-  ok('设置页是四选一循环，不是开关', /cycleVideoSink/.test(settings) && /% 4/.test(settings))
+  ok('设置页支持四种原生模式与固件视频组件', /cycleVideoSink/.test(settings) && /% VIDEO_SINK_NAMES\.length/.test(settings) && /'固件视频组件'/.test(settings))
   ok('设置页不再有 cloudSurface 布尔', !/cloudSurface/.test(settings))
   ok('设置项落盘收成整数', /videoSink: Math\.round\(Number\(/.test(settings))
 
@@ -815,7 +851,8 @@ async function testSinkMode() {
   ok('KMS 平面用 gst_util_set_object_arg 设 render-rectangle',
     /utilSetObjectArg\(sink, "render-rectangle"/.test(cpp))
   ok('窗口型 sink 才设 window-width/height', /objectSet\(sink, "window-width"/.test(cpp))
-  ok('起播串里就把 KMS 的矩形给定', /render-rectangle=\\"/.test(cpp))
+  ok('KMS 矩形经输出坐标转换后再交给 overlay', cpp.includes('VideoGeometry::outputRect') &&
+    cpp.includes('a.overlaySetRect(sink, rect.x, rect.y, rect.w, rect.h)'))
   ok('sinkKind_ 在 teardown 里复位', /sinkKind_ = 0;/.test(cpp))
   ok('第 12 个参数在原生侧被读出来', /options\.sinkMode = argInt\(info, 11, 0\)/.test(
     fs.readFileSync(path.join(__dirname, '..', 'jsapi', 'src', 'Video', 'JSVideoBridge.cpp'), 'utf8')))
@@ -824,6 +861,7 @@ async function testSinkMode() {
 /* ================================================================== */
 
 async function main() {
+  testGestures()
   await testContract()
   await testFirstFrame()
   await testOwnContract()

@@ -407,6 +407,12 @@ const jsAll = Object.keys(texts).filter((n) => /\.js$/.test(n)).map((n) => texts
 check('包里带了视频页 video.js', !!videoJs, videoJs ? videoJs.length + ' 字节' : '')
 check('视频页保留原生画面点击区（vfb）并接点击唤出控制栏',
   !!videoJs && videoJs.indexOf('vfb') >= 0 && /toggleControls/.test(videoJs))
+check('视频包把触摸事件接到原生缩放和平移',
+  ['onVideoTouchStart', 'onVideoTouchMove', 'onVideoTouchEnd', 'setViewport'].every(key => videoJs.includes(key)) &&
+  chipSos.every(name => files[name].includes('setViewport') && files[name].includes('viewportcrop')))
+check('视频包包含实帧裁切、画面校准和蓝牙 PCM',
+  ['显示控制栏', 'videoAlignmentY', 'videoAudioDevice'].every(key => jsAll.includes(key)) &&
+  chipSos.every(name => ['videobox name=viewportcrop', 'setAlignment', 'alsasink device='].every(key => files[name].includes(key))))
 check('视频桥带首帧轮询与几何收缩（waitFirstFrame / setView / status）',
   /waitFirstFrame/.test(jsAll) && /setView/.test(jsAll) && /no-video-module/.test(jsAll))
 check('设置页里有「实验室」分组', where('实验室').length > 0, where('实验室').join(','))
@@ -631,7 +637,7 @@ check('异步轮询按 generation 失效，避免 PAUSE 后旧 EOS 切歌',
 check('恢复列表后的 PLAY 校验真实引擎路径（不空 resume）',
   /engineState\.path === track\.path/.test(jsCode) &&
   // Rollup 会删除 playIndex 未使用的 auto 参数和调用里的 false，兼容两种产物。
-  /return mustLoad \? playIndex\(state\.index(?:, false)?\) : true/.test(jsCode))
+  /return mustLoad \? playIndex\(state(?:\$\d+)?\.index(?:, false)?\) : true/.test(jsCode))
 check('应用销毁会清理监听（切页不 dispose）',
   /onDestroy\(\)\s*\{[\s\S]{0,160}player\.dispose\(\)/.test(chunk('app') || ''))
 check('应用销毁会停掉蓝牙轮询（不留后台 shell 探测）',
@@ -690,7 +696,7 @@ check('逐字时钟按播放倍速走，换倍速重新锚定',
   /state\.rate \|\| 1/.test(jsCode))
 check('position watcher接入丢帧恢复，旧回调不会重复排链',
   /KARAOKE_STALL_MS = 500/.test(jsCode) && /clock\.frame !== frame/.test(jsCode) &&
-  /position\(\) \{ this\.syncClock\(false\)/.test(jsCode) && /MAX_EXTRAPOLATE_MS = 1000/.test(jsCode))
+  /position\(next, prev\) \{ this\.syncClock\(this\.wordLift && next < prev\)/.test(jsCode) && /MAX_EXTRAPOLATE_MS = 1000/.test(jsCode))
 check('解析器认得 KRC 相对偏移与 TTML 的 dur/单位写法',
   /ttmlEnd/.test(jsCode) && /dur/.test(jsCode) && /base \+ stamp\.start/.test(jsCode))
 check('混排文件里普通歌词行不丢、重复副本被吃掉',
@@ -700,9 +706,15 @@ check('换歌时先清空上一条歌词（异步窗口里不会拿旧词配 0 �
 check('设置开关默认关且完整持久化，播放器仅布尔真启用',
   /karaokeEnabled: false/.test(jsCode) && /启用卡拉ok歌词/.test(jsCode) &&
   /karaokeEnabled: this\.draft\.karaokeEnabled === true/.test(jsCode) &&
-  /this\.karaokeEnabled === true \? this\.piecesFor\(line, i, distance\) : null/.test(jsCode) &&
+  /this\.wordLiftEnabled === true \? isActive : this\.karaokeEnabled === true/.test(jsCode) &&
+  /animate \? this\.piecesFor\(line, i, distance\) : null/.test(jsCode) &&
   // Vue 编译器把连字符 prop 规范为 camelCase，不能误报源码已正确的开关。
   /"(?:karaoke-enabled|karaokeEnabled)": _vm\.karaokeEnabled/.test(jsCode))
+check('新版逐字歌词开关、实时设置、字形组合与抬升样式均在包内',
+  ['启用新版逐字歌词', 'wordLiftEnabled: false', 'wordLiftEnabled: this.draft.wordLiftEnabled === true',
+    'this.wordLiftEnabled = settings.wordLiftEnabled === true', '"wordLiftEnabled": _vm.wordLiftEnabled',
+    '"wordLift": _vm.wordLiftEnabled', 'return liftGroups(this.pieces)', 'return this.liftStyles[step]']
+    .every(key => jsCode.includes(key)))
 check('关闭高频时钟后，窗口内逐字节点按内容签名复用、同内容不重锚',
   /_pieceCache\[i\]\.signature === signature/.test(jsCode) &&
   /signature\(next\) !== signature\(prev\)/.test(jsCode) &&
@@ -766,7 +778,7 @@ const WORD_ANIM_OK =
   /if \(this\.states\.length !== n \|\| this\._stateKey !== key\)/.test(jsCode) &&
   /if \(changed\) this\._stateKey = null/.test(jsCode) &&
   /pieceState\(cells\[i\], position\)/.test(jsCode) &&
-  /if \(singing\) this\.now = position/.test(jsCode) &&
+  /if \(singing && this\.progressChanged\(cells\[cursor\], position\)\) this\.now = position/.test(jsCode) &&
   /const now = this\.now/.test(jsCode) &&
   /wordColor\(cell, now, offColor, doneColor\)/.test(jsCode) &&
   /interpolateColor\(offColor, WORD_ON, easeInOut\(progress \/ WORD_GLOW_RISE\)\)/.test(jsCode) &&
